@@ -58,5 +58,20 @@
       "!src/server.js"
     ],
     "testTimeout": 20000
+  },
+  "overrides": {
+    "@jest/reporters": {
+      "glob": "14.0.6"
+    },
+    "jest-config": {
+      "glob": "14.0.6"
+    },
+    "jest-runtime": {
+      "glob": "14.0.6"
+    },
+    "test-exclude": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.13"
+    }
   }
 }

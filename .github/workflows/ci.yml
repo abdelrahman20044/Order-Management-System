@@ -20,11 +20,8 @@ jobs:
           go install github.com/zricethezav/gitleaks/v8@v8.24.3
           "$(go env GOPATH)/bin/gitleaks" git . --log-opts="--all --full-history -m" --redact --no-banner
           scan_dir="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$scan_dir"
           git log --all --format=fuller > "$scan_dir/messages.txt"
-          git rev-list --all | while read -r commit; do
-            mkdir "$scan_dir/$commit"
-            git archive "$commit" | tar -x -C "$scan_dir/$commit"
-          done
           "$(go env GOPATH)/bin/gitleaks" dir "$scan_dir" --redact --no-banner
   integration:
     runs-on: ubuntu-latest
@@ -56,15 +53,8 @@ jobs:
             echo "JWT_SECRET=$jwt_secret"
             echo "SEED_PASSWORD=$seed_password"
           } >> "$GITHUB_ENV"
-      - name: Evaluate scoped Jest overrides on Node 22
-        run: |
-          node -e 'const p=require("./package.json");p.overrides={"@jest/reporters":{"glob":"14.0.6"},"jest-config":{"glob":"14.0.6"},"jest-runtime":{"glob":"14.0.6"},"test-exclude":{"glob":"14.0.6","minimatch":"11.0.13"}};require("fs").writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
-          npm update glob minimatch --package-lock-only --ignore-scripts --engine-strict
-          node -e "for(const line of require('child_process').execFileSync('git',['diff','--','package-lock.json'],{encoding:'utf8'}).split('\n')) console.log('LOCKDIFF'+JSON.stringify(line))"
       - run: npm ci --engine-strict
       - run: npm ls glob minimatch test-exclude jest
-      - run: npm audit --omit=dev
-      - run: npm audit
       - run: npm run lint
       - run: npm run format:check
       - name: Check OpenAPI matches its generator
@@ -83,8 +73,18 @@ jobs:
         run: |
           npm run migrate
           npm run db:grant
+          docker compose ps -a
+          docker compose run --rm --no-deps -e SEED_PASSWORD api npm run seed
           npm run seed
-          npm run seed
+          npm run tokens:cleanup
+          curl --fail --silent --show-error http://127.0.0.1:3000/api/products > /dev/null
+      - name: Smoke-test documented Node entry points
+        run: |
+          for script in start dev; do
+            docker compose run --rm --no-deps -d --name orders-smoke -p 127.0.0.1:3001:3000 api npm run "$script"
+            curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/health
+            docker stop orders-smoke
+          done
       - name: Capture actual plan and IO for the order product lookup
         run: |
           docker compose exec -T db sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d orders_test -y 0' > /tmp/lookup.txt <<'SQL'
@@ -123,3 +123,6 @@ jobs:
           path: coverage/
       - run: npm audit --omit=dev
       - run: npm audit
+      - name: Stop disposable services
+        if: always()
+        run: docker compose down

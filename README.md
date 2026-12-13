@@ -1,8 +1,12 @@
 # Order Management System
 
-A production-minded portfolio backend that focuses on correct stock accounting, visible SQL, and testable business rules. Built with JavaScript ES modules, Node.js, Express 5, Microsoft SQL Server 2022, node-mssql, Zod, bcrypt, JWT, Pino, Jest and Supertest. No ORM.
+A REST API for a single store. Customers browse the catalog, place orders and cancel eligible purchases. Administrators manage stock, advance orders through delivery, reconcile inventory and report delivered sales.
 
-Customers browse a catalog and place or cancel their own orders. Admins maintain categories, products and inventory, advance orders, and inspect SQL sales reports. Money is in cents, in a single implicit currency (USD); there is no payment processor.
+An order reserves stock immediately. Every sale, cancellation and adjustment records a signed movement in the same SQL Server transaction. Prices and product names are captured at purchase time. Monetary values use integer cents in one currency (USD). The system does not process payments.
+
+**Stack** · Node.js 22, Express 5, Microsoft SQL Server 2022, node-mssql, Zod, bcrypt, JWT, Pino, Jest, Supertest, Docker Compose and GitHub Actions.
+
+[OpenAPI specification](docs/openapi.json) · [SQL design](docs/SQL.md) · [Integration tests](tests/api.test.js)
 
 ## Architecture
 
@@ -18,7 +22,7 @@ src/app.js              middleware, logging and central error handler
 src/server.js           readiness check and graceful shutdown
 ```
 
-Catalog operations that consist of one SQL statement go directly from controllers to repositories. Multi-statement inventory and order workflows go through services. The small structure intentionally avoids a generic base repository or dependency injection framework.
+Routes validate requests and enforce access rules. Controllers handle HTTP and cookies. Simple catalog operations call repositories directly. Services own transaction boundaries for orders, inventory and token rotation. Parameterized T-SQL runs through a shared connection pool. Each transaction uses one checked-out connection.
 
 ## Database
 
@@ -34,18 +38,18 @@ erDiagram
  orders o|--o{ inventory_movements : explains
 ```
 
-Seven application tables plus `schema_migrations`. UUID primary keys, foreign keys, unique keys and checks are in [001_schema.sql](db/migrations/001_schema.sql). Product/category deletion is deactivation; foreign keys retain historical orders. Products start with zero stock and every API stock change creates an inventory movement. Order line name and price snapshots intentionally preserve purchase-time facts. Order history is a bounded JSON array (at most four transitions) instead of an eighth table. See [SQL design and reports](docs/SQL.md) for normalization and indexes.
+[Migration 001](db/migrations/001_schema.sql) defines the seven application tables. Product and category deletion deactivates records so foreign keys and order history remain intact. The order stores a short JSON history of its state transitions. [Migration 002](db/migrations/002_delivery_and_idempotency.sql) adds delivery dates and order retry keys. [Migration 003](db/migrations/003_inventory_ledger.sql) adds nullable opening stock and adjustment receipts. The migration runner tracks applied filenames in `schema_migrations`.
 
 ## Run locally
 
-Requires Node.js 22.13+ (CI uses Node 22) and Microsoft SQL Server 2022. Start SQL Server first and set connection variables in `.env`.
+Use Microsoft SQL Server 2022 and a current Node.js 22 release. The application declares Node.js 22.13+ for runtime use. Development and CI need **22.19.0 or newer** because the locked OpenAPI parsers require it. Start SQL Server first and set connection variables in `.env`.
 
 1. Copy `.env.example` to `.env`. Set your database credentials and a strong, random `JWT_SECRET`.
 2. Run `npm ci`.
 3. Run `npm run db:init` if the database does not exist and your operator login can create it. You can also provision the database separately.
 4. Run `npm run migrate` using a login with schema change permission.
 5. Optionally run `npm run seed` for local sample data.
-6. Run `npm run dev` or `npm start`. Check `GET /health` for connectivity, required migration records, critical unique indexes and core table/column access. Startup performs the same checks.
+6. Switch to a restricted login and run `npm run dev` or `npm start`. Check `GET /health` for connectivity, required migration records, critical unique indexes and core table/column access. Startup performs the same checks.
 
 The development seed creates `admin@example.com`, `maya@example.com` and `omar@example.com`, all using your `SEED_PASSWORD`. A single transaction creates the users, catalog, stock movements and four sample orders through the normal order services. Subsequent runs skip a database with users. The seed is disabled in production.
 
@@ -53,17 +57,19 @@ Migrations run in filename order and record completion in the same transaction. 
 
 ### Docker Compose
 
-Set distinct `DB_PASSWORD`, `DB_APP_PASSWORD` and `JWT_SECRET` values in `.env`. Compose uses SQL Server 2022 Developer Edition for local development. It waits on a SQL health check, creates and migrates the configured database, then starts the API.
+Copy `.env.example` to `.env`. Set distinct `DB_PASSWORD`, `DB_APP_PASSWORD` and `JWT_SECRET` values in `.env`. Compose uses SQL Server 2022 Developer Edition for local development. It waits on a SQL health check, creates and migrates the configured database, then starts the API.
 
 ```sh
-docker compose up --build --wait
+docker compose up -d --build --wait --wait-timeout 180
 docker compose ps -a
 # Optional sample data, after setting SEED_PASSWORD in .env
-docker compose run --rm -e SEED_PASSWORD api npm run seed
+docker compose run --rm --no-deps -e SEED_PASSWORD api npm run seed
 docker compose down
 ```
 
-Compose runs `npm run db:grant` after migration on its dedicated local SQL instance. It creates a login if missing and grants only the reads, inserts and updates used by the API. It does not reset an existing password or remove existing grants. With a persistent volume, rotate credentials separately. Keep provisioning credentials out of the runtime environment. For a local Node process, switch to the runtime credentials after provisioning.
+While the services are running, check `GET http://localhost:3000/health` and `GET http://localhost:3000/api/products`. `docker compose down` retains the database volume.
+
+Compose runs `npm run db:grant` after migration on its dedicated local SQL instance. It creates the `orders_app` login if missing and grants only the reads, inserts and updates used by the API. It does not reset an existing password or remove existing grants. With a persistent volume, rotate credentials separately. Keep provisioning credentials out of the runtime environment. For a local Node process, switch to the runtime credentials after provisioning.
 
 Compose binds the API and SQL Server to loopback, uses the local self-signed database certificate and persists data in the `sqldata` volume. For a hosted deployment, configure a trusted SQL Server certificate and use a restricted application login with separate provisioning and migration credentials. The API container runs as `node`. Production refresh cookies require HTTPS. Configure proxy trust for your actual deployment before relying on client IP rate limiting behind a reverse proxy.
 
@@ -169,6 +175,8 @@ Content-Type: application/json
   "history": [{ "status": "PENDING", "at": "2026-11-06T12:00:00Z", "actor_id": "<customer-uuid>" }],
   "created_at": "2026-11-06T12:00:00Z",
   "updated_at": "2026-11-06T12:00:00Z",
+  "delivered_at": null,
+  "delivered_at_estimated": false,
   "items": [
     {
       "product_id": "<uuid>",
@@ -202,11 +210,11 @@ DELIVERED → terminal
 CANCELLED → terminal
 ```
 
-Order creation validates at most 100 distinct product lines, locks product rows in ascending UUID order, checks active product/category and available stock, computes cents on the server, creates order/items, deducts stock, records movements and commits. Every statement uses the same checked-out connection. Any failure rolls back every write. No client price, total or duplicate line is accepted. `READ COMMITTED` plus row-level locks is enough for these stock invariants; a competing buyer waits, then observes updated stock.
+Order creation validates at most 100 distinct product lines, locks product rows in ascending UUID order, checks active product/category and available stock, computes cents on the server, creates order/items, deducts stock, records movements and commits. Every statement uses the same checked-out connection. Any failure rolls back every write. No client price, total or duplicate line is accepted. `READ COMMITTED` with update locks makes a competing buyer wait for the current stock value.
 
 Cancellation takes an update lock on the order, checks owner and state, and restores product stock with conditional updates in the same UUID order used by order creation. It appends status history in the same transaction. Repeated/concurrent cancellation returns 409 after the first succeeds; a filtered unique index also prevents duplicate restoration movements. Stock adjustments lock products and record audit movements transactionally. There is a maximum stock of 1,000,000; if restocking leaves insufficient capacity to restore cancelled items, cancellation fails atomically and an admin must first adjust stock.
 
-Order creation uses sequential point queries with `UPDLOCK` on products. An ordinary product update takes an exclusive lock and waits for the order transaction. Category visibility is checked during each product read. A category can still be deactivated after a purchase has read its active state. No network calls happen inside stock transactions. Deadlocks are reduced by lock order; lock/statement timeouts still produce retryable server errors. Clients can safely retry order creation with the same Idempotency-Key and items (see below).
+Order creation uses sequential point queries with `UPDLOCK` on products. An ordinary product update takes an exclusive lock and waits for the order transaction. Category visibility is checked during each product read. A category can still be deactivated after a purchase has read its active state. Stock transactions make no external service calls. Deadlocks are reduced by lock order; lock/statement timeouts still produce retryable server errors. Clients can safely retry order creation with the same Idempotency-Key and items (see below).
 
 ## Inventory accounting
 
@@ -215,7 +223,7 @@ Order creation uses sequential point queries with `UPDLOCK` on products. An ordi
 Both inventory reads include inactive products and return `{data,page,limit,has_more}`. Defaults are page 1 and limit 20. Separate pages can drift during writes.
 
 - `GET /api/products/:id/inventory/movements` filters by `actor_id`, `order_id`, `reason`, `from` and `to`. Sales are negative, cancellations positive, and adjustments signed. The display order is timestamp descending then UUID ascending. This gives stable ties without claiming commit order. Running balances are omitted.
-- `GET /api/reports/inventory-reconciliation` filters by `product_id`, product `active` and `status` (MATCH, MISMATCH, UNKNOWN). The report uses every movement, including historical adjustments. Expected stock equals opening stock plus net quantity. Difference equals stored stock minus expected. Signed aggregate quantities are decimal strings. A shared products table lock protects the read against application stock writes and can briefly block writers. No rows are repaired.
+- `GET /api/reports/inventory-reconciliation` filters by `product_id`, product `active` and `status` (MATCH, MISMATCH, UNKNOWN). The report uses every movement, including historical adjustments. Expected stock equals opening stock plus net quantity. Difference equals stored stock minus expected. Signed aggregate quantities are decimal strings. A shared products table lock keeps application stock writes from changing the result during the read.
 
 API products open at zero. Seeded stock posts as an adjustment from zero. Empty ledgers have zero net movement. Pre-003 products retain a null opening and UNKNOWN status with null expected stock and difference, even when the numbers appear to agree. Establish an opening only from independent evidence of the balance before the first recorded movement.
 
@@ -236,18 +244,31 @@ npm run migrate
 npm run lint
 npm run format:check
 npm run docs:check
+npm test
 npm run test:coverage
+npm audit --omit=dev
+npm audit
 ```
 
 The Jest suite uses real SQL Server connections. It covers authentication, role and ownership checks, catalog visibility, price snapshots, inventory contention, transactional rollback after a late failure, cancellation races, idempotency, reports and migration backfill. GitHub Actions also validates Compose, builds the API image, starts SQL Server, checks API readiness and exercises migration and seed re-runs.
 
-CI tests the Compose API and an in-process API against the same database. It runs Gitleaks on the tracked tree. Run `npm audit --omit=dev` for the runtime and `npm audit` for the full tree. CI rejects any runtime advisory and high or critical development findings. Moderate development findings remain visible for review of reachability, upstream support and compatible updates. Do not force incompatible upgrades. Review the Jest and coverage glob dependencies when updating tooling.
+CI sets `TEST_COMPOSE_API=true` to include two additional checks against the live Compose API and restricted login. Host tests otherwise use the in-process API. Gitleaks checks the current checkout and full Git history across branches and tags, including the PostgreSQL branch.
 
-On a freshly seeded disposable `_test` database, run `npm run benchmark` before Jest. The script measures the unkeyed creation service inside a transaction, excluding begin and rollback. It discards each order, reports five warm samples per size and times five parallel buyers on distinct or shared stock. CI captures the actual product lookup plan and IO separately. These synthetic measurements do not predict deployment latency.
+CI runs production and full dependency audits. The development overrides pin `glob` for Jest's reporters, configuration, runtime and coverage exclusion code, and `minimatch` for `test-exclude`. Recheck these pins when updating Jest and remove them once supported upstream versions pass both audits and the test suite.
+
+### Reproducing the order benchmark
+
+On a freshly seeded disposable `_test` database, run `npm run benchmark` before Jest. The script measures the unkeyed creation service inside a transaction, excluding begin and rollback. It discards each order, reports five warm samples per size and times five parallel buyers on distinct or shared stock. CI captures the actual product lookup plan and logical reads separately.
+
+For N distinct products, the unkeyed path performs N ordered locking reads, one order insert and N write batches. Each batch updates stock, inserts the order line and records its movement. SQL Server's `OUTPUT` returns inserted snapshots directly, avoiding a final read that could deadlock competing transactions. This gives **3, 21 and 201 database calls** for 1, 10 and 100 products respectively. These counts exclude transaction control. Timings depend on runner load and network latency.
 
 ## Operational limits
 
-Offset pagination can drift during writes; use keyset pagination for large datasets. Count/page queries are separate snapshots. Catalog substring matching uses case-insensitive `LIKE`. Consider SQL Server full-text search if search requirements change. Database schema prevents invalid row values, while application transactions enforce cross-row totals and lifecycle rules; direct operator SQL can bypass those service invariants. Do not grant application users direct database access.
+- Reconciliation holds a shared products lock and can delay writers. Unknown legacy openings prevent a definitive variance. The report never changes stock.
+- Separate pages and count queries can drift during writes. Catalog substring search uses case-insensitive `LIKE`.
+- Authentication rate limits apply per process. Logout revokes refresh tokens. Issued access tokens may remain valid for up to 15 minutes.
+- Database constraints protect individual rows. Use the API for changes because direct SQL can bypass cross-row accounting and lifecycle rules.
+- Benchmarks use disposable synthetic data and exclude HTTP, authentication and commit time. They do not establish production throughput.
 
 See [LEARNING_GUIDE.md](LEARNING_GUIDE.md) for interview explanations and tradeoffs.
 
@@ -273,4 +294,4 @@ First success and successful replays return **201**, the same order ID and origi
 
 ## Previous PostgreSQL version
 
-The `postgresql-version` branch preserves the previous implementation, its setup instructions, and its verification records.
+The [postgresql-version branch](https://github.com/abdelrahman20044/Order-Management-System/tree/postgresql-version) preserves the previous implementation, its setup instructions, and its verification records.
