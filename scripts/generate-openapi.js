@@ -352,6 +352,32 @@ route('post', '/products/{id}/inventory', 'Adjust stock atomically (admin)', {
   body: obj({ quantity: { ...int(-1000000, 1000000), not: { enum: [0] } } }),
   response: 'Product',
 });
+route('get', '/products/{id}/inventory/movements', 'Inventory ledger (admin)', {
+  response: 'Movements',
+  parameters: [
+    ...pagination,
+    parameter('reason', str({ enum: ['SALE', 'CANCELLATION', 'ADJUSTMENT'] })),
+    parameter('order_id', uuid),
+    parameter('actor_id', uuid),
+    ...dates.map((p) => ({
+      ...p,
+      description: p.description.replace('order creation', 'movement'),
+    })),
+  ],
+  description:
+    'Includes inactive products. Newest first with UUID tie-break. No inferred running balances.',
+});
+route('get', '/reports/inventory-reconciliation', 'Reconcile inventory (admin)', {
+  response: 'Balances',
+  parameters: [
+    ...pagination,
+    parameter('product_id', uuid),
+    parameter('active', str({ enum: ['true', 'false'] })),
+    parameter('status', str({ enum: ['MATCH', 'MISMATCH', 'UNKNOWN'] })),
+  ],
+  description:
+    'Read only. Difference is stock minus expected stock. Unknown openings yield null expected stock and difference.',
+});
 route('post', '/orders', 'Create an atomic multi-item order', {
   body: 'OrderInput',
   response: 'Order',
