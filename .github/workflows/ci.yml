@@ -19,6 +19,13 @@ jobs:
           git rev-list --all --count
           go install github.com/zricethezav/gitleaks/v8@v8.24.3
           "$(go env GOPATH)/bin/gitleaks" git . --log-opts="--all --full-history -m" --redact --no-banner
+          scan_dir="$(mktemp -d)"
+          git log --all --format=fuller > "$scan_dir/messages.txt"
+          git rev-list --all | while read -r commit; do
+            mkdir "$scan_dir/$commit"
+            git archive "$commit" | tar -x -C "$scan_dir/$commit"
+          done
+          "$(go env GOPATH)/bin/gitleaks" dir "$scan_dir" --redact --no-banner
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -51,8 +58,8 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Evaluate scoped Jest overrides on Node 22
         run: |
-          npm pkg set overrides.jest.glob=14.0.6 overrides.jest.test-exclude.minimatch=11.0.13
-          npm install --package-lock-only --ignore-scripts --engine-strict
+          node -e 'const p=require("./package.json");p.overrides={"@jest/reporters":{"glob":"14.0.6"},"jest-config":{"glob":"14.0.6"},"jest-runtime":{"glob":"14.0.6"},"test-exclude":{"glob":"14.0.6","minimatch":"11.0.13"}};require("fs").writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+          npm update glob minimatch --package-lock-only --ignore-scripts --engine-strict
           node -e "for(const line of require('child_process').execFileSync('git',['diff','--','package-lock.json'],{encoding:'utf8'}).split('\n')) console.log('LOCKDIFF'+JSON.stringify(line))"
       - run: npm ci --engine-strict
       - run: npm ls glob minimatch test-exclude jest
