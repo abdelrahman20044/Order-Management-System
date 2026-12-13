@@ -34,7 +34,7 @@ const schemas = {
     email: str({ format: 'email', maxLength: 254 }),
     password: str({ minLength: 12, maxLength: 72, description: 'At most 72 UTF-8 bytes.' }),
   }),
-  Login: obj({ email: str({ format: 'email' }), password: str({ minLength: 12, maxLength: 72 }) }),
+  Login: obj({ email: str({ format: 'email' }), password: str({ minLength: 12, maxLength: 72,description:'At most 72 UTF-8 bytes.' }) }),
   Tokens: obj({
     user: ref('User'),
     accessToken: str(),
@@ -81,10 +81,21 @@ const schemas = {
     quantity: int(1, 100),
     unit_price_cents: int(1),
   }),
-  HistoryEntry: obj({
-    status: str({ enum: states }),
-    at: str({ format: 'date-time' }),
-    actor_id: uuid,
+  HistoryEntry: {
+    description:'New entries contain status, timestamp and actor. Legacy records are preserved, including missing actors and absent or malformed timestamps.',
+    anyOf:[
+      obj({status:str({enum:states}),at:str({format:'date-time'}),actor_id:uuid}),
+      {type:'object',required:['status'],properties:{status:str({enum:states}),at:str({nullable:true}),actor_id:{...uuid,nullable:true}}}
+    ]
+  },
+  Movement:obj({
+    id:uuid,product_id:uuid,order_id:{...uuid,nullable:true},actor_id:uuid,quantity:{type:'integer',not:{enum:[0]}},
+    reason:str({enum:['SALE','CANCELLATION','ADJUSTMENT']}),created_at:str({format:'date-time'})
+  }),
+  Balance:obj({
+    product_id:uuid,name:str(),active:bool,stock:int(0),opening_stock:{...int(0),nullable:true},
+    movement_count:int(0),net_quantity:str(),expected_stock:str({nullable:true}),difference:str({nullable:true}),
+    status:str({enum:['MATCH','MISMATCH','UNKNOWN']})
   }),
   Order: obj(
     {
@@ -147,6 +158,8 @@ for (const [name, item] of [
   ['Orders', 'Order'],
 ])
   schemas[name] = obj({ data: arr(ref(item)), total: int(0), page: int(1), limit: int(1, 100) });
+for(const [name,item] of [['Movements','Movement'],['Balances','Balance']])
+  schemas[name]=obj({data:arr(ref(item)),page:int(1),limit:int(1,100),has_more:bool});
 const parameter = (name, schema, description) => ({ name, in: 'query', schema, description });
 const pagination = [
   parameter('page', { ...int(1, 100000), default: 1 }),
@@ -156,7 +169,7 @@ const dates = ['from', 'to'].map((name) =>
   parameter(
     name,
     str({ format: 'date-time' }),
-    `${name === 'from' ? 'Inclusive' : 'Exclusive'} order creation time, with timezone`,
+    `${name === 'from' ? 'Inclusive' : 'Exclusive'} order creation time, with timezone and at most seven fractional digits`,
   ),
 );
 const orderFilters = [...pagination, parameter('status', str({ enum: states })), ...dates];
@@ -243,7 +256,7 @@ route('get', '/health', 'Database readiness', {
   access: null,
   response: obj({ status: str({ enum: ['ok', 'unavailable'] }) }),
 });
-paths['/health'].get.responses[503] = { description: 'Database unavailable' };
+paths['/health'].get.responses[503] = { description: 'Database or schema unavailable',content:{'application/json':{schema:obj({status:str({enum:['unavailable']})})}} };
 route('post', '/auth/register', 'Register a customer', {
   access: null,
   body: 'Register',
@@ -296,6 +309,112 @@ for (const [base, input, model] of [
   });
 }
 route('post', '/products/{id}/inventory', 'Adjust stock atomically (admin)', {
+  parameters:[{name:'Idempotency-Key',in:'header',required:false,schema:str({pattern:'^[A-Za-z0-9._-]{1,128} { ...int(-1000000, 1000000), not: { enum: [0] } } }),
+  response: 'Product',
+});
+route('get','/products/{id}/inventory/movements','Inventory ledger (admin)',{
+  response:'Movements',parameters:[...pagination,parameter('reason',str({enum:['SALE','CANCELLATION','ADJUSTMENT']})),
+    parameter('order_id',uuid),parameter('actor_id',uuid),...dates.map(p=>({...p,description:p.description.replace('order creation','movement')}))],
+  description:'Includes inactive products. Newest first with UUID tie-break. No inferred running balances.'
+});
+route('get','/reports/inventory-reconciliation','Reconcile all-time movement totals (admin)',{
+  response:'Balances', parameters:[...pagination,parameter('active',str({enum:['true','false']})),
+   parameter('product_id',uuid),parameter('status',str({enum:['MATCH','MISMATCH','UNKNOWN']}))],
+  description:'Read only. Difference is stock minus expected stock. Unknown openings yield null expected stock and difference.'
+});
+route('post', '/orders', 'Create an atomic multi-item order', {
+  body: 'OrderInput',
+  response: 'Order',
+  status: 201,
+  parameters: [
+    {
+      name: 'Idempotency-Key',
+      in: 'header',
+      required: false,
+      schema: str({ pattern: '^[A-Za-z0-9._-]{1,128}$' }),
+      description:
+        'Optional, case-sensitive, scoped to the authenticated user and retained with the order. Reuse for retries of the same items (item order and UUID case are ignored). Different payload returns 409 IDEMPOTENCY_CONFLICT. Failed transactions do not consume the key.',
+    },
+  ],
+  description:
+    'Both creation and replay return 201 and the same order ID. Replay returns the current order representation, not cached bytes; no stock changes. Without a key, retries create independent orders.',
+});
+route('get', '/orders', 'List own orders (all for admin)', {
+  response: 'Orders',
+  parameters: orderFilters,
+});
+route('get', '/orders/{id}', 'Get own order (or admin)', { response: 'Order' });
+route('get', '/orders/{id}/history', 'Order status history (owner/admin)', {
+  response: arr(ref('HistoryEntry')),
+});
+route('post', '/orders/{id}/cancel', 'Cancel pending/confirmed order (owner/admin)', {
+  response: 'Order',
+});
+route('patch', '/orders/{id}/status', 'Advance status (admin)', {
+  body: obj({ status: str({ enum: states }) }),
+  response: 'Order',
+  description:
+    'PENDING → CONFIRMED/CANCELLED; CONFIRMED → SHIPPED/CANCELLED; SHIPPED → DELIVERED. Other transitions return 409.',
+});
+for (const [path, model] of [
+  ['revenue', 'Revenue'],
+  ['top-products', 'TopProduct'],
+  ['order-counts', 'OrderCount'],
+  ['monthly-sales', 'MonthlySales'],
+  ['low-stock', 'LowStock'],
+  ['customer-history', 'CustomerHistory'],
+])
+  route('get', `/reports/${path}`, `${path} report (admin)`, {
+    response: arr(ref(model)),
+    parameters:
+      path === 'low-stock'
+        ? [
+            parameter('threshold', { ...int(0, 1000000), default: 10 }),
+            parameter('limit', { ...int(1, 100), default: 10 }),
+          ]
+        : [
+            ...dates.map((p) => ({
+              ...p,
+              description: `${p.name === 'from' ? 'Inclusive' : 'Exclusive'} ${path === 'order-counts' ? 'order creation time' : path === 'customer-history' ? 'delivery time for revenue; creation time for order count and last order' : 'delivery time'}, with timezone and at most seven fractional digits`,
+            })),
+            ...(['top-products','customer-history'].includes(path)?reportFilters:[]),
+          ],
+    description:
+      'Revenue/units use DELIVERED orders and delivered_at (UTC months). Order counts use created_at. Customer history revenue uses delivered_at; order_count/last_order_at use created_at. Low-stock is a current snapshot.',
+  });
+route('get', '/reports/customers/{id}/orders', 'Customer purchase history (admin)', {
+  response: arr(ref('CustomerOrder')),
+  parameters: orderFilters,
+});
+const spec = {
+  openapi: '3.0.3',
+  info: {
+    title: 'Order Management System',
+    version: '1.0.0',
+    description:
+      'Integer cents, parameterized SQL Server queries, atomic stock and refresh rotation. Admin operations require current database role=admin. See README for full operational semantics.',
+  },
+  servers: [
+    { url: 'http://localhost:3000', description: 'Local development (use HTTPS in production)' },
+  ],
+  paths,
+  components: {
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      refreshCookie: { type: 'apiKey', in: 'cookie', name: 'refresh_token' },
+    },
+    schemas,
+  },
+};
+await writeFile(
+  new URL('../docs/openapi.json', import.meta.url),
+  JSON.stringify(spec, null, 2) + '\n',
+);
+console.log(
+  `Generated ${Object.values(paths).reduce((n, p) => n + Object.keys(p).length, 0)} operations`,
+);
+})}],
+  description:'Per-admin key. Retrying the same product and signed quantity returns the original product snapshot. Changed payload returns 409. Omitting the key makes each request independent.',
   body: obj({ quantity: { ...int(-1000000, 1000000), not: { enum: [0] } } }),
   response: 'Product',
 });
@@ -352,7 +471,7 @@ for (const [path, model] of [
         : [
             ...dates.map((p) => ({
               ...p,
-              description: `${p.name === 'from' ? 'Inclusive' : 'Exclusive'} ${path === 'order-counts' ? 'order creation time' : path === 'customer-history' ? 'delivery time for revenue; creation time for order count and last order' : 'delivery time'}, with timezone`,
+              description: `${p.name === 'from' ? 'Inclusive' : 'Exclusive'} ${path === 'order-counts' ? 'order creation time' : path === 'customer-history' ? 'delivery time for revenue; creation time for order count and last order' : 'delivery time'}, with timezone and at most seven fractional digits`,
             })),
             ...reportFilters,
           ],

@@ -102,3 +102,9 @@ jobs:
           "$(go env GOPATH)/bin/gitleaks" dir /tmp/orders-source --redact --no-banner --max-target-megabytes 2 --log-level warn
       - run: npm audit --omit=dev
       - run: npm audit --audit-level=high
+      - name: Check supported upstream dependency ranges
+        run: |
+          npm view @jest/reporters@latest version dependencies.glob
+          npm view jest-config@latest version dependencies.glob
+          npm view test-exclude@latest version dependencies.glob dependencies.minimatch
+          npm view glob@13 version dependencies.minimatch | tail -5

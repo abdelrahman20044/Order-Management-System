@@ -2,11 +2,12 @@ import { pool } from '../src/db.js';
 import { config } from '../src/config.js';
 
 // Dedicated local SQL Server instance only. Never rotate an existing login implicitly.
-const password=process.env.DB_APP_PASSWORD;
-if(!password || password.length<16 || password.length>128 || password===config.DB_PASSWORD)
+const password = process.env.DB_APP_PASSWORD;
+if (!password || password.length < 16 || password.length > 128 || password === config.DB_PASSWORD)
   throw new Error('Set a separate DB_APP_PASSWORD (16 to 128 characters)');
 try {
-  await pool.query(`
+  await pool.query(
+    `
     IF SUSER_ID('orders_app') IS NULL
     BEGIN
       DECLARE @sql nvarchar(512)=N'CREATE LOGIN orders_app WITH PASSWORD='+QUOTENAME(@p1,CHAR(39))+N', CHECK_POLICY=ON';
@@ -29,5 +30,9 @@ try {
     GRANT UPDATE ON dbo.orders (status,updated_at,delivered_at,history) TO orders_runtime;
     GRANT SELECT,INSERT ON dbo.refresh_tokens TO orders_runtime;
     GRANT UPDATE ON dbo.refresh_tokens (revoked_at) TO orders_runtime;
-  `,[password]);
-} finally { await pool.end(); }
+  `,
+    [password],
+  );
+} finally {
+  await pool.end();
+}

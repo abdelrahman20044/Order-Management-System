@@ -66,11 +66,11 @@ export async function create(items, user, idempotencyKey, existingTransaction) {
     ).rows[0];
     // Return inserted snapshots directly. Re-reading a small order_items table can
     // scan unrelated uncommitted rows and deadlock concurrent creators.
-    const lines=[];
+    const lines = [];
     for (const item of sorted) {
       const p = products.get(item.product_id);
       // Keep the same per-product lock and write order with one round trip per line.
-      const line=await db.query(
+      const line = await db.query(
         `
         UPDATE products SET stock=stock-@p1 WHERE id=@p2;
         INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price_cents)
@@ -82,7 +82,7 @@ export async function create(items, user, idempotencyKey, existingTransaction) {
       );
       lines.push(line.rows[0]);
     }
-    return {...publicOrder(order),items:lines};
+    return { ...publicOrder(order), items: lines };
   };
   return existingTransaction ? work(existingTransaction) : transaction(work);
 }

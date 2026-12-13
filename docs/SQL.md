@@ -70,3 +70,9 @@ Run `npm run explain` for estimated plans for revenue, top products and customer
 `orders(delivered_at,id) WHERE status='DELIVERED'` supports delivery-range queries; the older status/creation index remains useful for order-count activity. Delivery timestamps are recovered from valid history or explicitly estimated from updated_at. See README for rollout locks and historical caveats.
 
 `orders(user_id,idempotency_key)` is unique for non-null keys. Keys and canonical request hashes are paired by CHECK constraints. The service acquires a transaction-owned `sp_getapplock` lock scoped to the user and key before looking up the order and before product locks. It uses the same transaction client for lookup, writes and replay. The unique index enforces identity even if another writer skips the lock (that writer may receive a uniqueness error). Keys are not expired.
+
+## Inventory and order writes
+
+Migration 003 adds nullable opening stock and private adjustment receipts. The per-actor filtered unique index enforces retry identity. The signed movement sum uses bigint before addition. A left join retains products without movements. Only the sum defaults to zero. Unknown openings propagate through expected stock and variance.
+
+The database wrapper exposes the first result set as `rows` and the driver counts per statement as `rowsAffected`. An UPDATE without OUTPUT can affect a row and return none. Order creation captures the inserted header and line snapshots through OUTPUT, then returns only after commit. Each sorted line still acquires an update lock in a point read. The subsequent stock update, line insert and movement insert share one parameterized batch per line. The unkeyed path takes 2N + 1 calls inside the transaction for N lines. TVPs or OPENJSON could reduce round trips further but require separate evaluation of lock ordering, failure behavior and plan quality.

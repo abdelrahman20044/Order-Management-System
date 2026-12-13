@@ -56,9 +56,7 @@ try {
       const results = await Promise.allSettled(
         products.slice(0, 5).map((p) => sample([hot ? products[0] : p])),
       );
-      for (const result of results)
-        if (result.status === 'rejected') throw result.reason;
-      console.log('VICTIMS', results.filter((r) => r.status === 'rejected').length);
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
       console.log('FIVE BUYERS', hot ? 'shared' : 'distinct', performance.now() - start);
     }
   } finally {
