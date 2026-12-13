@@ -81,9 +81,9 @@ jobs:
       - name: Smoke-test documented Node entry points
         run: |
           for script in start dev; do
-            docker compose run --rm --no-deps -d --name orders-smoke -p 127.0.0.1:3001:3000 api npm run "$script"
-            curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/health
-            docker stop orders-smoke
+            docker compose run --rm --no-deps -d --name "orders-$script" -p 127.0.0.1:3001:3000 api npm run "$script"
+            curl --fail --retry 15 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:3001/health
+            docker stop "orders-$script"
           done
       - name: Capture actual plan and IO for the order product lookup
         run: |
