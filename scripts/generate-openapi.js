@@ -309,111 +309,7 @@ for (const [base, input, model] of [
   });
 }
 route('post', '/products/{id}/inventory', 'Adjust stock atomically (admin)', {
-  parameters:[{name:'Idempotency-Key',in:'header',required:false,schema:str({pattern:'^[A-Za-z0-9._-]{1,128} { ...int(-1000000, 1000000), not: { enum: [0] } } }),
-  response: 'Product',
-});
-route('get','/products/{id}/inventory/movements','Inventory ledger (admin)',{
-  response:'Movements',parameters:[...pagination,parameter('reason',str({enum:['SALE','CANCELLATION','ADJUSTMENT']})),
-    parameter('order_id',uuid),parameter('actor_id',uuid),...dates.map(p=>({...p,description:p.description.replace('order creation','movement')}))],
-  description:'Includes inactive products. Newest first with UUID tie-break. No inferred running balances.'
-});
-route('get','/reports/inventory-reconciliation','Reconcile all-time movement totals (admin)',{
-  response:'Balances', parameters:[...pagination,parameter('active',str({enum:['true','false']})),
-   parameter('product_id',uuid),parameter('status',str({enum:['MATCH','MISMATCH','UNKNOWN']}))],
-  description:'Read only. Difference is stock minus expected stock. Unknown openings yield null expected stock and difference.'
-});
-route('post', '/orders', 'Create an atomic multi-item order', {
-  body: 'OrderInput',
-  response: 'Order',
-  status: 201,
-  parameters: [
-    {
-      name: 'Idempotency-Key',
-      in: 'header',
-      required: false,
-      schema: str({ pattern: '^[A-Za-z0-9._-]{1,128}$' }),
-      description:
-        'Optional, case-sensitive, scoped to the authenticated user and retained with the order. Reuse for retries of the same items (item order and UUID case are ignored). Different payload returns 409 IDEMPOTENCY_CONFLICT. Failed transactions do not consume the key.',
-    },
-  ],
-  description:
-    'Both creation and replay return 201 and the same order ID. Replay returns the current order representation, not cached bytes; no stock changes. Without a key, retries create independent orders.',
-});
-route('get', '/orders', 'List own orders (all for admin)', {
-  response: 'Orders',
-  parameters: orderFilters,
-});
-route('get', '/orders/{id}', 'Get own order (or admin)', { response: 'Order' });
-route('get', '/orders/{id}/history', 'Order status history (owner/admin)', {
-  response: arr(ref('HistoryEntry')),
-});
-route('post', '/orders/{id}/cancel', 'Cancel pending/confirmed order (owner/admin)', {
-  response: 'Order',
-});
-route('patch', '/orders/{id}/status', 'Advance status (admin)', {
-  body: obj({ status: str({ enum: states }) }),
-  response: 'Order',
-  description:
-    'PENDING → CONFIRMED/CANCELLED; CONFIRMED → SHIPPED/CANCELLED; SHIPPED → DELIVERED. Other transitions return 409.',
-});
-for (const [path, model] of [
-  ['revenue', 'Revenue'],
-  ['top-products', 'TopProduct'],
-  ['order-counts', 'OrderCount'],
-  ['monthly-sales', 'MonthlySales'],
-  ['low-stock', 'LowStock'],
-  ['customer-history', 'CustomerHistory'],
-])
-  route('get', `/reports/${path}`, `${path} report (admin)`, {
-    response: arr(ref(model)),
-    parameters:
-      path === 'low-stock'
-        ? [
-            parameter('threshold', { ...int(0, 1000000), default: 10 }),
-            parameter('limit', { ...int(1, 100), default: 10 }),
-          ]
-        : [
-            ...dates.map((p) => ({
-              ...p,
-              description: `${p.name === 'from' ? 'Inclusive' : 'Exclusive'} ${path === 'order-counts' ? 'order creation time' : path === 'customer-history' ? 'delivery time for revenue; creation time for order count and last order' : 'delivery time'}, with timezone and at most seven fractional digits`,
-            })),
-            ...(['top-products','customer-history'].includes(path)?reportFilters:[]),
-          ],
-    description:
-      'Revenue/units use DELIVERED orders and delivered_at (UTC months). Order counts use created_at. Customer history revenue uses delivered_at; order_count/last_order_at use created_at. Low-stock is a current snapshot.',
-  });
-route('get', '/reports/customers/{id}/orders', 'Customer purchase history (admin)', {
-  response: arr(ref('CustomerOrder')),
-  parameters: orderFilters,
-});
-const spec = {
-  openapi: '3.0.3',
-  info: {
-    title: 'Order Management System',
-    version: '1.0.0',
-    description:
-      'Integer cents, parameterized SQL Server queries, atomic stock and refresh rotation. Admin operations require current database role=admin. See README for full operational semantics.',
-  },
-  servers: [
-    { url: 'http://localhost:3000', description: 'Local development (use HTTPS in production)' },
-  ],
-  paths,
-  components: {
-    securitySchemes: {
-      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
-      refreshCookie: { type: 'apiKey', in: 'cookie', name: 'refresh_token' },
-    },
-    schemas,
-  },
-};
-await writeFile(
-  new URL('../docs/openapi.json', import.meta.url),
-  JSON.stringify(spec, null, 2) + '\n',
-);
-console.log(
-  `Generated ${Object.values(paths).reduce((n, p) => n + Object.keys(p).length, 0)} operations`,
-);
-})}],
+  parameters:[{name:'Idempotency-Key',in:'header',required:false,schema:str({pattern:'^[A-Za-z0-9._-]{1,128}$'})}],
   description:'Per-admin key. Retrying the same product and signed quantity returns the original product snapshot. Changed payload returns 409. Omitting the key makes each request independent.',
   body: obj({ quantity: { ...int(-1000000, 1000000), not: { enum: [0] } } }),
   response: 'Product',
@@ -473,7 +369,7 @@ for (const [path, model] of [
               ...p,
               description: `${p.name === 'from' ? 'Inclusive' : 'Exclusive'} ${path === 'order-counts' ? 'order creation time' : path === 'customer-history' ? 'delivery time for revenue; creation time for order count and last order' : 'delivery time'}, with timezone and at most seven fractional digits`,
             })),
-            ...reportFilters,
+            ...(['top-products','customer-history'].includes(path)?reportFilters:[]),
           ],
     description:
       'Revenue/units use DELIVERED orders and delivered_at (UTC months). Order counts use created_at. Customer history revenue uses delivered_at; order_count/last_order_at use created_at. Low-stock is a current snapshot.',
