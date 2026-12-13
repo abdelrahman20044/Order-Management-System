@@ -1,16 +1,17 @@
+import { password as passwordSchema } from '../src/validation.js';
 import bcrypt from 'bcrypt';
 import { pool, transaction, lockTransaction } from '../src/db.js';
 import { config } from '../src/config.js';
 import { create, changeStatus } from '../src/services/orders.js';
 if (config.NODE_ENV === 'production') throw new Error('Development seed is disabled in production');
 const password = process.env.SEED_PASSWORD;
-if (!password || Buffer.byteLength(password) < 12 || Buffer.byteLength(password) > 72)
-  throw new Error('Set SEED_PASSWORD (12–72 UTF-8 bytes)');
+if (!passwordSchema.safeParse(password).success)
+  throw new Error('SEED_PASSWORD requires at least 12 characters and at most 72 UTF-8 bytes');
 try {
   const seeded = await transaction(async (db) => {
     await lockTransaction(db, 'orders:development-seed');
     // Skip rather than overwriting user data on subsequent runs.
-    if ((await db.query('SELECT TOP (1) 1 FROM users')).rowCount) return null;
+    if ((await db.query('SELECT TOP (1) 1 FROM users')).rows.length) return null;
     const hash = await bcrypt.hash(password, 12);
     const users = (
       await db.query(
@@ -38,7 +39,7 @@ try {
     ]) {
       const p = (
         await db.query(
-          'INSERT INTO products(category_id,name,description,price_cents,stock) OUTPUT inserted.* VALUES(@p1,@p2,@p3,@p4,@p5)',
+          'INSERT INTO products(category_id,name,description,price_cents,stock,opening_stock) OUTPUT inserted.id VALUES(@p1,@p2,@p3,@p4,@p5,0)',
           [
             categoryIds[category],
             name,

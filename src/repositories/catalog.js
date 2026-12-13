@@ -1,5 +1,19 @@
 import { pool } from '../db.js';
 import { requireFound } from '../errors.js';
+export function productColumns(alias) {
+  return [
+    'id',
+    'category_id',
+    'name',
+    'description',
+    'price_cents',
+    'stock',
+    'active',
+    'created_at',
+  ]
+    .map((column) => `${alias}.${column}`)
+    .join(', ');
+}
 export const categories = async () =>
   (await pool.query('SELECT * FROM categories WHERE active=1 ORDER BY name')).rows;
 export async function category(id) {
@@ -42,7 +56,7 @@ export async function products(q) {
   const sort = { name: 'p.name', price_cents: 'p.price_cents', created_at: 'p.created_at' }[q.sort];
   const data = (
     await pool.query(
-      `SELECT p.*,c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY ${sort} ${q.direction === 'asc' ? 'ASC' : 'DESC'},p.id OFFSET @p5 ROWS FETCH NEXT @p4 ROWS ONLY`,
+      `SELECT ${productColumns('p')},c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id WHERE ${where} ORDER BY ${sort} ${q.direction === 'asc' ? 'ASC' : 'DESC'},p.id OFFSET @p5 ROWS FETCH NEXT @p4 ROWS ONLY`,
       [...values, q.limit, (q.page - 1) * q.limit],
     )
   ).rows;
@@ -52,7 +66,7 @@ export async function product(id) {
   return requireFound(
     (
       await pool.query(
-        'SELECT p.*,c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=@p1 AND p.active=1 AND c.active=1',
+        `SELECT ${productColumns('p')},c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=@p1 AND p.active=1 AND c.active=1`,
         [id],
       )
     ).rows[0],
@@ -64,8 +78,8 @@ export async function saveProduct(id, p) {
     (
       await pool.query(
         id
-          ? 'UPDATE products SET category_id=@p1,name=@p2,description=@p3,price_cents=@p4,active=COALESCE(@p5,active) OUTPUT inserted.* WHERE id=@p6'
-          : 'INSERT INTO products(category_id,name,description,price_cents,active) OUTPUT inserted.* VALUES(@p1,@p2,@p3,@p4,COALESCE(@p5,1))',
+          ? `UPDATE products SET category_id=@p1,name=@p2,description=@p3,price_cents=@p4,active=COALESCE(@p5,active) OUTPUT ${productColumns('inserted')} WHERE id=@p6`
+          : `INSERT INTO products(category_id,name,description,price_cents,active,opening_stock) OUTPUT ${productColumns('inserted')} VALUES(@p1,@p2,@p3,@p4,COALESCE(@p5,1),0)`,
         id ? [...vals, id] : vals,
       )
     ).rows[0],

@@ -3,6 +3,26 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan all branches and tags, including PostgreSQL history
+        run: |
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git rev-parse --verify refs/remotes/origin/postgresql-version
+          git branch -r
+          git rev-list --all --count
+          go install github.com/zricethezav/gitleaks/v8@v8.24.3
+          "$(go env GOPATH)/bin/gitleaks" git . --log-opts="--all --full-history -m" --redact --no-banner
+          scan_dir="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$scan_dir"
+          git log --all --format=fuller > "$scan_dir/messages.txt"
+          "$(go env GOPATH)/bin/gitleaks" dir "$scan_dir" --redact --no-banner
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -21,19 +41,27 @@ jobs:
       - name: Generate disposable database and application credentials
         run: |
           sql_password="Ci9!$(openssl rand -hex 24)"
+          app_password="Api9!$(openssl rand -hex 24)"
           jwt_secret="$(openssl rand -hex 32)"
           seed_password="$(openssl rand -hex 24)"
-          for secret in "$sql_password" "$jwt_secret" "$seed_password"; do
+          for secret in "$app_password" "$sql_password" "$jwt_secret" "$seed_password"; do
             echo "::add-mask::$secret"
           done
           {
             echo "DB_PASSWORD=$sql_password"
+            echo "DB_APP_PASSWORD=$app_password"
             echo "JWT_SECRET=$jwt_secret"
             echo "SEED_PASSWORD=$seed_password"
           } >> "$GITHUB_ENV"
-      - run: npm ci
+      - run: npm ci --engine-strict
+      - run: npm ls glob minimatch test-exclude jest
       - run: npm run lint
       - run: npm run format:check
+      - name: Check OpenAPI matches its generator
+        run: |
+          npm run docs:generate
+          ./node_modules/.bin/prettier --write docs/openapi.json
+          git diff --exit-code -- docs/openapi.json
       - run: npm run docs:check
       - name: Start SQL Server, migrations and API through Compose
         id: database
@@ -44,20 +72,57 @@ jobs:
       - name: Verify repeatable migration and development seed
         run: |
           npm run migrate
+          npm run db:grant
+          docker compose ps -a
+          docker compose run --rm --no-deps -e SEED_PASSWORD api npm run seed
           npm run seed
-          npm run seed
+          npm run tokens:cleanup
+          curl --fail --silent --show-error http://127.0.0.1:3000/api/products > /dev/null
+      - name: Smoke-test documented Node entry points
+        run: |
+          for script in start dev; do
+            docker compose run --rm --no-deps -d --name "orders-$script" -p 127.0.0.1:3001:3000 api npm run "$script"
+            curl --fail --retry 15 --retry-all-errors --retry-delay 1 --max-time 5 http://127.0.0.1:3001/health
+            docker stop "orders-$script"
+          done
+      - name: Capture actual plan and IO for the order product lookup
+        run: |
+          docker compose exec -T db sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d orders_test -y 0' > /tmp/lookup.txt <<'SQL'
+          DECLARE @p1 nvarchar(36)=(SELECT TOP(1) CONVERT(nvarchar(36),id) FROM products);
+          SET STATISTICS IO ON;
+          SET STATISTICS TIME ON;
+          SET STATISTICS XML ON;
+          SELECT p.*,c.active AS category_active FROM products p WITH (UPDLOCK)
+          JOIN categories c ON c.id=p.category_id WHERE p.id=@p1;
+          SQL
+          grep -E 'logical reads|CPU time' /tmp/lookup.txt | cut -c1-250
+          grep -q ActualRows /tmp/lookup.txt
+          grep -oE 'PhysicalOp="[^"]+"|Index="[^"]+"|ActualRows="[0-9]+"' /tmp/lookup.txt | head -20
+      - run: npm run benchmark
       - name: Verify estimated SQL Server query plans
         run: |
           npm run explain > /tmp/orders-plans.xml
           grep -q ShowPlanXML /tmp/orders-plans.xml
       - name: Run integration tests against SQL Server
         if: ${{ !cancelled() && steps.database.outcome == 'success' }}
-        run: npm run test:coverage
+        env:
+          TEST_COMPOSE_API: 'true'
+        run: |
+          npm test -- tests/migration.test.js -t "late seed failure"
+          npm test
+          npm run test:coverage
       - name: Show container status on failure
         if: failure()
-        run: docker compose ps -a
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=30 migrate api
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: coverage
           path: coverage/
+      - run: npm audit --omit=dev
+      - run: npm audit
+      - name: Stop disposable services
+        if: always()
+        run: docker compose down

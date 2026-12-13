@@ -108,7 +108,22 @@
             }
           },
           "503": {
-            "description": "Database unavailable"
+            "description": "Database or schema unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["unavailable"]
+                    }
+                  },
+                  "required": ["status"],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -1699,7 +1714,7 @@
     "/api/products/{id}/inventory": {
       "post": {
         "summary": "Adjust stock atomically (admin)",
-        "description": "",
+        "description": "Per-admin key. Retrying the same product and signed quantity returns the original product snapshot. Changed payload returns 409. Omitting the key makes each request independent.",
         "security": [
           {
             "bearerAuth": []
@@ -1713,6 +1728,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
             }
           }
         ],
@@ -1745,6 +1769,311 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/inventory/movements": {
+      "get": {
+        "summary": "Inventory ledger (admin)",
+        "description": "Includes inactive products. Newest first with UUID tie-break. No inferred running balances.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["SALE", "CANCELLATION", "ADJUSTMENT"]
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Inclusive movement time, with timezone and at most seven fractional digits"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Exclusive movement time, with timezone and at most seven fractional digits"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Movements"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/inventory-reconciliation": {
+      "get": {
+        "summary": "Reconcile inventory (admin)",
+        "description": "Read only. Difference is stock minus expected stock. Unknown openings yield null expected stock and difference.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["MATCH", "MISMATCH", "UNKNOWN"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Balances"
                 }
               }
             }
@@ -1980,7 +2309,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive order creation time, with timezone"
+            "description": "Inclusive order creation time, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -1989,7 +2318,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive order creation time, with timezone"
+            "description": "Exclusive order creation time, with timezone and at most seven fractional digits"
           }
         ],
         "responses": {
@@ -2530,7 +2859,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive delivery time, with timezone"
+            "description": "Inclusive delivery time, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -2539,17 +2868,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive delivery time, with timezone"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 10
-            }
+            "description": "Exclusive delivery time, with timezone and at most seven fractional digits"
           }
         ],
         "responses": {
@@ -2656,7 +2975,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive delivery time, with timezone"
+            "description": "Inclusive delivery time, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -2665,7 +2984,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive delivery time, with timezone"
+            "description": "Exclusive delivery time, with timezone and at most seven fractional digits"
           },
           {
             "name": "limit",
@@ -2782,7 +3101,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive order creation time, with timezone"
+            "description": "Inclusive order creation time, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -2791,17 +3110,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive order creation time, with timezone"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 10
-            }
+            "description": "Exclusive order creation time, with timezone and at most seven fractional digits"
           }
         ],
         "responses": {
@@ -2908,7 +3217,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive delivery time, with timezone"
+            "description": "Inclusive delivery time, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -2917,17 +3226,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive delivery time, with timezone"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 10
-            }
+            "description": "Exclusive delivery time, with timezone and at most seven fractional digits"
           }
         ],
         "responses": {
@@ -3152,7 +3451,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive delivery time for revenue; creation time for order count and last order, with timezone"
+            "description": "Inclusive delivery time for revenue; creation time for order count and last order, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -3161,7 +3460,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive delivery time for revenue; creation time for order count and last order, with timezone"
+            "description": "Exclusive delivery time for revenue; creation time for order count and last order, with timezone and at most seven fractional digits"
           },
           {
             "name": "limit",
@@ -3315,7 +3614,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Inclusive order creation time, with timezone"
+            "description": "Inclusive order creation time, with timezone and at most seven fractional digits"
           },
           {
             "name": "to",
@@ -3324,7 +3623,7 @@
               "type": "string",
               "format": "date-time"
             },
-            "description": "Exclusive order creation time, with timezone"
+            "description": "Exclusive order creation time, with timezone and at most seven fractional digits"
           }
         ],
         "responses": {
@@ -3513,7 +3812,8 @@
           "password": {
             "type": "string",
             "minLength": 12,
-            "maxLength": 72
+            "maxLength": 72,
+            "description": "At most 72 UTF-8 bytes."
           }
         },
         "required": ["email", "password"],
@@ -3702,22 +4002,148 @@
         "additionalProperties": false
       },
       "HistoryEntry": {
+        "description": "New entries contain status, timestamp and actor. Legacy records are preserved, including missing actors and absent or malformed timestamps.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actor_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": ["status", "at", "actor_id"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["status"],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
+              },
+              "at": {
+                "type": "string",
+                "nullable": true
+              },
+              "actor_id": {
+                "type": "string",
+                "format": "uuid",
+                "nullable": true
+              }
+            }
+          }
+        ]
+      },
+      "Movement": {
         "type": "object",
         "properties": {
-          "status": {
+          "id": {
             "type": "string",
-            "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
+            "format": "uuid"
           },
-          "at": {
+          "product_id": {
             "type": "string",
-            "format": "date-time"
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "actor_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "not": {
+              "enum": [0]
+            }
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["SALE", "CANCELLATION", "ADJUSTMENT"]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
-        "required": ["status", "at", "actor_id"],
+        "required": [
+          "id",
+          "product_id",
+          "order_id",
+          "actor_id",
+          "quantity",
+          "reason",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "Balance": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "opening_stock": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "movement_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "net_quantity": {
+            "type": "string"
+          },
+          "expected_stock": {
+            "type": "string",
+            "nullable": true
+          },
+          "difference": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": ["MATCH", "MISMATCH", "UNKNOWN"]
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "active",
+          "stock",
+          "opening_stock",
+          "movement_count",
+          "net_quantity",
+          "expected_stock",
+          "difference",
+          "status"
+        ],
         "additionalProperties": false
       },
       "Order": {
@@ -4002,6 +4428,56 @@
           }
         },
         "required": ["data", "total", "page", "limit"],
+        "additionalProperties": false
+      },
+      "Movements": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Movement"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": ["data", "page", "limit", "has_more"],
+        "additionalProperties": false
+      },
+      "Balances": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Balance"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": ["data", "page", "limit", "has_more"],
         "additionalProperties": false
       }
     }

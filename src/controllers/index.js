@@ -1,3 +1,4 @@
+import { AppError } from '../errors.js';
 import { config } from '../config.js';
 import * as auth from '../services/auth.js';
 // Controllers own HTTP/cookie details. Services own transactions; repositories own SQL.
@@ -22,16 +23,19 @@ function tokens(res, result) {
   });
 }
 export const login = async (req, res) => tokens(res, await auth.login(req.validated.body));
-export const refresh = async (req, res) => {
+async function withRefreshCookie(req, res, operation) {
   try {
-    return tokens(res, await auth.rotate(req.cookies.refresh_token));
+    return await operation(req.cookies.refresh_token);
   } catch (error) {
-    res.clearCookie('refresh_token', cookieOptions);
+    if (error instanceof AppError && error.status === 401)
+      res.clearCookie('refresh_token', cookieOptions);
     throw error;
   }
-};
+}
+export const refresh = async (req, res) =>
+  tokens(res, await withRefreshCookie(req, res, auth.rotate));
 export const logout = async (req, res) => {
-  await auth.logout(req.cookies.refresh_token);
+  await withRefreshCookie(req, res, auth.logout);
   res.clearCookie('refresh_token', cookieOptions);
   res.status(204).end();
 };

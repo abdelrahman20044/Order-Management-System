@@ -34,7 +34,7 @@ PENDING can become CONFIRMED or CANCELLED. CONFIRMED can become SHIPPED or CANCE
 
 Checking status outside a transaction is unsafe: two cancellation requests could both see PENDING and restore stock twice. Locking the order row makes state check, stock restoration and history update one atomic decision. The second request sees CANCELLED and returns 409. A unique `(order_id,product_id,reason)` constraint additionally prevents duplicate SALE/CANCELLATION audit entries.
 
-History has timestamp, status and actor. We keep a short JSON array in the order because transitions are few and the API reads history as a whole. A separate events table would be better for searching large audit streams. We do not allow arbitrary status edits or “uncancelling,” since either would undermine inventory accounting.
+New history has timestamp, status and actor. We keep a short JSON array in the order because transitions are few and the API reads history as a whole. A separate events table would be better for searching large audit streams. We do not allow arbitrary status edits or “uncancelling,” since either would undermine inventory accounting.
 
 **Question:** What if an admin fills the warehouse to the stock limit before cancellation? Restoration would exceed the bound; the entire cancellation returns 409 and rolls back. An admin must first make room via a documented adjustment.
 

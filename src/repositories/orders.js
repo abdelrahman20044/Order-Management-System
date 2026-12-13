@@ -1,10 +1,11 @@
-import { pool, utcDateTime } from '../db.js';
+import { utcDateTime } from '../time.js';
+import { pool } from '../db.js';
 import { requireFound, AppError } from '../errors.js';
 export function authorize(order, user) {
   if (user.role !== 'admin' && order.user_id !== user.id)
     throw new AppError(404, 'Order not found', 'NOT_FOUND');
 }
-function publicOrder({ idempotency_key: _key, request_hash: _hash, ...order }) {
+export function publicOrder({ idempotency_key: _key, request_hash: _hash, ...order }) {
   return { ...order, history: JSON.parse(order.history), total_cents: String(order.total_cents) };
 }
 export async function get(id, user, db = pool) {

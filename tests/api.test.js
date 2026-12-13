@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { beforeAll, beforeEach, afterAll, describe, test, expect } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcrypt';
@@ -83,6 +85,74 @@ describe('authentication and permissions', () => {
           .send({ name: 'Maya', email: 'maya@example.com', password })
       ).status,
     ).toBe(409);
+  });
+  test('registration and login enforce the same UTF-8 byte ceiling', async () => {
+    for (const value of ['é'.repeat(37), 'é'.repeat(8)]) {
+      await request(app)
+        .post('/api/auth/register')
+        .send({ name: 'Ada', email: 'ada@example.com', password: value })
+        .expect(400);
+      await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'ada@example.com', password: value })
+        .expect(400);
+    }
+    const valid = { email: 'ada@example.com', password: 'é'.repeat(36) };
+    await request(app)
+      .post('/api/auth/register')
+      .send({ ...valid, name: 'Ada' })
+      .expect(201);
+    await request(app).post('/api/auth/login').send(valid).expect(200);
+  });
+  test('malformed refresh cookies are rejected and cleared', async () => {
+    for (const path of ['refresh', 'logout']) {
+      for (const value of ['short', 'j%3A%7B%7D']) {
+        const r = await request(app)
+          .post('/api/auth/' + path)
+          .set('Cookie', 'refresh_token=' + value)
+          .expect(401);
+        expect(r.headers['set-cookie'][0]).toContain('refresh_token=;');
+      }
+    }
+    await request(app).post('/api/auth/logout').expect(204);
+  });
+  test('failed rotation retains the cookie and rolls back revocation', async () => {
+    const r = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'customer@example.com', password })
+      .expect(200);
+    const cookie = r.headers['set-cookie'][0].split(';')[0];
+    const rotate = () => request(app).post('/api/auth/refresh').set('Cookie', cookie);
+    await pool.batch(
+      "CREATE TRIGGER fail_rotation ON refresh_tokens AFTER INSERT AS BEGIN THROW 50002,'test rotation failure',1; END",
+    );
+    try {
+      const result = await rotate().expect(500);
+      expect(result.headers['set-cookie']).toBeUndefined();
+      expect(result.body.error.code).toBe('INTERNAL_ERROR');
+    } finally {
+      await pool.batch('DROP TRIGGER fail_rotation');
+    }
+    await rotate().expect(200);
+  });
+  test('logout racing rotation leaves no live token', async () => {
+    const r = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'customer@example.com', password })
+      .expect(200);
+    const cookie = r.headers['set-cookie'][0].split(';')[0];
+    const [rotation, logout] = await Promise.all(
+      ['refresh', 'logout'].map((path) =>
+        request(app)
+          .post('/api/auth/' + path)
+          .set('Cookie', cookie),
+      ),
+    );
+    expect([200, 401]).toContain(rotation.status);
+    expect(logout.status).toBe(204);
+    expect(
+      (await pool.query('SELECT id FROM refresh_tokens WHERE revoked_at IS NULL')).rows,
+    ).toHaveLength(0);
   });
   test('logs in, rotates, detects replay and revokes the family', async () => {
     const login = await request(app)
@@ -656,4 +726,246 @@ describe('delivery-based sales dates', () => {
     expect((await api('get', `/orders?${feb}`)).body.total).toBe(0);
     expect(await report(`customers/${ids.customer}/orders`, jan)).toHaveLength(1);
   });
+});
+
+const adjust = (quantity, key, id = product.id, role = 'admin') =>
+  api('post', `/products/${id}/inventory`, role).set('Idempotency-Key', key).send({ quantity });
+const reconciliation = '/reports/inventory-reconciliation';
+const ledger = () => `/products/${product.id}/inventory/movements`;
+test('adjustment receipt survives retries, later changes and changed-payload conflicts', async () => {
+  const [a, b] = await Promise.all([adjust(2, 'abc'), adjust(2, 'abc', product.id.toUpperCase())]);
+  expect(a.status).toBe(200);
+  expect(b.status).toBe(200);
+  expect(a.body.stock).toBe(7);
+  expect(b.body).toEqual(a.body);
+  expect(a.body.opening_stock).toBeUndefined();
+  expect(await count('inventory_movements')).toBe(1);
+  await adjust(3, 'abc').expect(409);
+  await adjust(2, 'abc', second.id).expect(409);
+  await adjust(-1, 'ABC').expect(200);
+  await pool.query("UPDATE products SET name='Renamed',active=0 WHERE id=@p1", [product.id]);
+  expect((await adjust(2, 'abc')).body).toEqual(a.body);
+  expect(await stock(product.id)).toBe(6);
+  expect(await count('inventory_movements')).toBe(2);
+  await adjust(1, 'bad key').expect(400);
+  await adjust(1, 'abc', product.id, 'customer').expect(403);
+});
+test('different administrators can use the same key independently', async () => {
+  await pool.query("UPDATE users SET role='admin' WHERE id=@p1", [ids.other]);
+  await adjust(2, 'scope').expect(200);
+  await adjust(3, 'scope', product.id, 'other').expect(200);
+  expect(await stock(product.id)).toBe(10);
+});
+test('a rejected movement rolls back stock and leaves its key reusable', async () => {
+  await pool.batch(
+    "CREATE TRIGGER fail_receipt ON inventory_movements AFTER INSERT AS BEGIN THROW 50005,'receipt failure',1; END",
+  );
+  try {
+    await adjust(2, 'retry').expect(500);
+  } finally {
+    await pool.batch('DROP TRIGGER fail_receipt');
+  }
+  expect(await count('inventory_movements')).toBe(0);
+  expect(await stock(product.id)).toBe(5);
+  await adjust(2, 'retry').expect(200);
+  expect(await stock(product.id)).toBe(7);
+});
+test('admin ledger filters by actor, order, reason and time, with stable ties and private receipts', async () => {
+  for (const path of [ledger(), reconciliation]) {
+    await api('get', path).expect(403);
+    await request(app)
+      .get('/api' + path)
+      .expect(401);
+  }
+  await adjust(1, 'history').expect(200);
+  const order = (await buy(2).expect(201)).body;
+  await api('post', `/orders/${order.id}/cancel`).expect(200);
+  await pool.query("UPDATE inventory_movements SET created_at='2026-02-01T00:00:00.1234567'");
+  const history = async (q) => (await api('get', ledger() + '?' + q, 'admin').expect(200)).body;
+  const full = await history('');
+  expect(full.data).toHaveLength(3);
+  expect(full.data.some((row) => 'adjustment_result' in row || 'adjustment_key' in row)).toBe(
+    false,
+  );
+  expect((await history('limit=2')).has_more).toBe(true);
+  expect((await history('limit=2&page=2')).data).toEqual(full.data.slice(2));
+  expect(
+    (await history(`reason=SALE&order_id=${order.id}&actor_id=${ids.customer}`)).data,
+  ).toMatchObject([{ quantity: -2 }]);
+  expect((await history('to=2026-02-01T00:00:00.1234567Z')).data).toHaveLength(0);
+  expect((await history('from=2026-02-01T00:00:00.1234567Z')).data).toHaveLength(3);
+});
+test('unknown openings, empty known balances, inactive stock and discrepancies stay distinct', async () => {
+  const report = async (q) =>
+    (await api('get', reconciliation + '?' + q, 'admin').expect(200)).body.data;
+  await adjust(1, 'legacy').expect(200);
+  expect(await report('product_id=' + product.id)).toMatchObject([
+    {
+      opening_stock: null,
+      net_quantity: '1',
+      expected_stock: null,
+      difference: null,
+      status: 'UNKNOWN',
+    },
+  ]);
+  const newProduct = (
+    await api('post', '/products', 'admin')
+      .send({ name: 'New', category_id: category.id, price_cents: 100 })
+      .expect(201)
+  ).body;
+  expect(await report('status=MATCH')).toMatchObject([
+    { movement_count: 0, opening_stock: 0, expected_stock: '0', difference: '0' },
+  ]);
+  await adjust(10, 'opening', newProduct.id).expect(200);
+  const order = (await buy(3, newProduct).expect(201)).body;
+  expect(await report('status=MATCH')).toMatchObject([{ expected_stock: '7', stock: 7 }]);
+  await api('post', `/orders/${order.id}/cancel`).expect(200);
+  await pool.query('UPDATE products SET stock=8,active=0 WHERE id=@p1', [newProduct.id]);
+  expect(await report('active=false&status=MISMATCH')).toMatchObject([
+    { movement_count: 3, stock: 8, net_quantity: '10', expected_stock: '10', difference: '-2' },
+  ]);
+  expect(await stock(newProduct.id)).toBe(8);
+});
+test('concurrent reports see consistent balances during adjustments', async () => {
+  await pool.query('UPDATE products SET opening_stock=stock');
+  const results = await Promise.all([
+    adjust(1, 'a'),
+    adjust(-1, 'b'),
+    ...Array.from({ length: 3 }, () => api('get', reconciliation, 'admin')),
+  ]);
+  for (const result of results) expect(result.status).toBe(200);
+  for (const result of results.slice(2))
+    expect(result.body.data.map((r) => r.status)).toEqual(['MATCH', 'MATCH']);
+  expect(await stock(product.id)).toBe(5);
+});
+test('legacy history is returned unchanged with absent actors and missing or invalid times', async () => {
+  const history = [{ status: 'PENDING' }, { status: 'CONFIRMED', at: 'invalid' }];
+  const id = (await buy()).body.id;
+  await pool.query("UPDATE orders SET history=@p1,status='CONFIRMED' WHERE id=@p2", [
+    JSON.stringify(history),
+    id,
+  ]);
+  expect((await api('get', '/orders/' + id + '/history')).body).toEqual(history);
+  expect((await api('get', '/orders/' + id)).body.history).toEqual(history);
+  expect((await api('get', '/orders')).body.data[0].history).toEqual(history);
+});
+test('date bounds preserve seven digits, reject empty/reversed intervals and unsupported report parameters', async () => {
+  for (const path of [
+    '/orders?from=2025-01-01T00:00:00.0000002Z&to=2025-01-01T00:00:00.0000001Z',
+    '/orders?from=2025-01-01T01:00:00%2B01:00&to=2025-01-01T00:00:00Z',
+    '/orders?from=0001-01-01T00:00:00%2B01:00',
+    '/reports/revenue?to=2025-01-01T00:00:00.12345678Z',
+    '/reports/low-stock?from=2025-01-01T00:00:00Z',
+    '/reports/revenue?limit=2',
+    '/reports/top-products?threshold=3',
+  ])
+    await api('get', path, 'admin').expect(400);
+  await api(
+    'get',
+    '/orders?from=2025-01-01T00:00:00.0000001Z&to=2025-01-01T00:00:00.0000002Z',
+  ).expect(200);
+});
+test('large totals stay exact and a second-line capacity failure undoes the first restoration', async () => {
+  await pool.query('UPDATE products SET price_cents=100000000,stock=100');
+  const sorted = [product.id, second.id].sort();
+  const order = (
+    await api('post', '/orders')
+      .send({ items: sorted.map((product_id) => ({ product_id, quantity: 100 })) })
+      .expect(201)
+  ).body;
+  expect(order.total_cents).toBe('20000000000');
+  await pool.query('UPDATE products SET stock=1000000 WHERE id=@p1', [sorted[1]]);
+  await api('post', '/orders/' + order.id + '/cancel').expect(409);
+  expect(await stock(sorted[0])).toBe(0);
+  expect(await count('inventory_movements')).toBe(2);
+  expect((await api('get', '/orders/' + order.id)).body.status).toBe('PENDING');
+});
+
+test('cleanup retains expired ancestors until the entire family passes the grace period', async () => {
+  const family = randomUUID();
+  await pool.query(
+    `
+    INSERT INTO refresh_tokens(user_id,token_hash,family_id,expires_at,revoked_at) VALUES
+      (@p1,REPLICATE('a',64),@p2,DATEADD(day,-10,SYSUTCDATETIME()),SYSUTCDATETIME()),
+      (@p1,REPLICATE('b',64),@p2,DATEADD(day,1,SYSUTCDATETIME()),NULL),
+      (@p1,REPLICATE('c',64),NEWID(),DATEADD(day,-10,SYSUTCDATETIME()),NULL),
+      (@p1,REPLICATE('d',64),NEWID(),DATEADD(day,-1,SYSUTCDATETIME()),NULL)`,
+    [ids.customer, family],
+  );
+  await promisify(execFile)(process.execPath, ['scripts/cleanup.js']);
+  expect(await count('refresh_tokens')).toBe(3);
+  expect(
+    (await pool.query('SELECT id FROM refresh_tokens WHERE family_id=@p1', [family])).rows,
+  ).toHaveLength(2);
+});
+
+if (process.env.TEST_COMPOSE_API === 'true') {
+  test('two API processes share adjustment and order locks with restricted Compose credentials', async () => {
+    const remote = (path, role, key, body) =>
+      request('http://127.0.0.1:3000')
+        .post('/api' + path)
+        .set('Authorization', 'Bearer ' + token(role))
+        .set('Idempotency-Key', key)
+        .send(body);
+    const adjustments = await Promise.all([
+      adjust(2, 'cross'),
+      remote('/products/' + product.id + '/inventory', 'admin', 'cross', { quantity: 2 }),
+    ]);
+    expect(adjustments.map((r) => r.status)).toEqual([200, 200]);
+    expect(adjustments[0].body).toEqual(adjustments[1].body);
+    const payload = { items: [{ product_id: product.id, quantity: 3 }] };
+    const orders = await Promise.all([
+      api('post', '/orders').set('Idempotency-Key', 'cross').send(payload),
+      remote('/orders', 'customer', 'cross', payload),
+    ]);
+    expect(orders.map((r) => r.status)).toEqual([201, 201]);
+    expect(orders[0].body.id).toBe(orders[1].body.id);
+    expect(await stock(product.id)).toBe(4);
+    expect(await count('inventory_movements')).toBe(2);
+    await request('http://127.0.0.1:3000')
+      .get('/api' + reconciliation)
+      .set('Authorization', 'Bearer ' + token('admin'))
+      .expect(200);
+  });
+  test('runtime cannot change schema, grant roles, alter receipts or delete stock', async () => {
+    const result = await pool.batch(`
+    EXECUTE AS LOGIN='orders_app';
+    SELECT IS_SRVROLEMEMBER('sysadmin') AS elevated,
+      HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','CREATE TABLE') AS ddl,
+      HAS_PERMS_BY_NAME('dbo.users','OBJECT','UPDATE','role','COLUMN') AS change_role,
+      HAS_PERMS_BY_NAME('dbo.inventory_movements','OBJECT','UPDATE') AS edit,
+      HAS_PERMS_BY_NAME('dbo.products','OBJECT','DELETE') AS remove_stock;
+    REVERT;`);
+    expect(result.recordset[0]).toEqual({
+      elevated: 0,
+      ddl: 0,
+      change_role: 0,
+      edit: 0,
+      remove_stock: 0,
+    });
+  });
+}
+
+test('concurrent conflicting adjustments commit only the winning payload', async () => {
+  const pair = await Promise.all([adjust(1, 'contest'), adjust(2, 'contest')]);
+  expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
+  const winner = pair.find((r) => r.status === 200);
+  expect(pair.find((r) => r.status === 409).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+  expect(await count('inventory_movements')).toBe(1);
+  expect(await stock(product.id)).toBe(winner.body.stock);
+  await expect(
+    pool.query(`
+    INSERT INTO inventory_movements(product_id,actor_id,quantity,reason,adjustment_key,adjustment_result)
+    SELECT product_id,actor_id,quantity,reason,adjustment_key,adjustment_result FROM inventory_movements`),
+  ).rejects.toMatchObject({ number: 2601 });
+});
+test('health becomes unavailable when a required migration record is missing', async () => {
+  const name = '003_inventory_ledger.sql';
+  await pool.query('DELETE FROM schema_migrations WHERE name=@p1', [name]);
+  try {
+    await request(app).get('/health').expect(503, { status: 'unavailable' });
+  } finally {
+    await pool.query('INSERT INTO schema_migrations(name) VALUES(@p1)', [name]);
+  }
+  await request(app).get('/health').expect(200);
 });

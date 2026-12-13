@@ -20,5 +20,5 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'silent']).default('info'),
 });
 export const config = schema.parse(process.env);
-if (config.NODE_ENV === 'production' && /replace-with|local-development/i.test(config.JWT_SECRET))
-  throw new Error('Set a strong production JWT_SECRET');
+if (/replace-with|local-development/i.test(config.JWT_SECRET))
+  throw new Error('Set a unique random JWT_SECRET');
