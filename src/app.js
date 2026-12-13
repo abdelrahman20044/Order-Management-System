@@ -1,3 +1,4 @@
+import {checkSchema} from './readiness.js';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import helmet from 'helmet';
@@ -34,7 +35,7 @@ app.use(express.json({ limit: '32kb' }));
 app.use(cookieParser());
 app.get('/health', async (_req, res) => {
   try {
-    await pool.query('SELECT 1');
+    await checkSchema();
     res.json({ status: 'ok' });
   } catch {
     res.status(503).json({ status: 'unavailable' });

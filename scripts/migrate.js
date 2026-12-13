@@ -14,7 +14,7 @@ try {
     `);
     const names = [];
     for (const name of (await readdir(directory)).filter((n) => n.endsWith('.sql')).sort()) {
-      if ((await db.query('SELECT 1 FROM schema_migrations WHERE name=@p1', [name])).rowCount)
+      if ((await db.query('SELECT 1 FROM schema_migrations WHERE name=@p1', [name])).rows.length)
         continue;
       const script = await readFile(new URL(name, directory), 'utf8');
       for (const batch of script.split(/^\s*GO\s*$/im)) await db.batch(batch);

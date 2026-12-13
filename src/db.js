@@ -11,7 +11,7 @@ function executor(connection) {
           request.input(name, sql.BigInt, value);
         else request.input(name, value);
       }
-      const { recordset = [] } = await request.query(statement);
+      const { recordset = [], rowsAffected } = await request.query(statement);
       // SQL Server drivers may format UUIDs in uppercase. The API uses lowercase UUIDs.
       const identifiers = Object.values(recordset.columns ?? {})
         .filter((column) => column.type === sql.UniqueIdentifier)
@@ -19,7 +19,7 @@ function executor(connection) {
       for (const row of recordset)
         for (const identifier of identifiers)
           if (row[identifier]) row[identifier] = row[identifier].toLowerCase();
-      return { rows: recordset, rowCount: recordset.length };
+      return { rows: recordset, rowsAffected };
     },
     batch: (statement) => connection.request().batch(statement),
   };
@@ -85,14 +85,6 @@ export function createPool(database = config.DB_NAME) {
 
 export const pool = createPool();
 export const transaction = pool.transaction;
-
-export function utcDateTime(value) {
-  if (value == null) return null;
-  // Use JavaScript to apply the offset, then retain the SQL datetime2 fractional precision.
-  const seconds = new Date(value).toISOString().slice(0, 19);
-  const fraction = value.match(/\.(\d+)/)?.[1] ?? '';
-  return `${seconds}.${fraction.padEnd(7, '0').slice(0, 7)}`;
-}
 
 export async function lockTransaction(db, resource) {
   await db.query(

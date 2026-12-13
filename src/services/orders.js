@@ -66,15 +66,15 @@ export async function create(items, user, idempotencyKey, existingTransaction) {
     ).rows[0];
     for (const item of sorted) {
       const p = products.get(item.product_id);
-      await db.query('UPDATE products SET stock=stock-@p1 WHERE id=@p2', [item.quantity, p.id]);
-      await db.query(
-        'INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price_cents) VALUES(@p1,@p2,@p3,@p4,@p5)',
-        [order.id, p.id, p.name, item.quantity, p.price_cents],
-      );
-      await db.query(
-        "INSERT INTO inventory_movements(product_id,order_id,actor_id,quantity,reason) VALUES(@p1,@p2,@p3,@p4,'SALE')",
-        [p.id, order.id, user.id, -item.quantity],
-      );
+      // Keep the same per-product lock and write order with one round trip per line.
+      await db.query(`
+        UPDATE products SET stock=stock-@p1 WHERE id=@p2;
+        INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price_cents)
+        VALUES(@p3,@p2,@p4,@p1,@p5);
+        INSERT INTO inventory_movements(product_id,order_id,actor_id,quantity,reason)
+        VALUES(@p2,@p3,@p6,-@p1,'SALE');`,
+        [item.quantity,p.id,order.id,p.name,p.price_cents,user.id]);
+
     }
     return get(order.id, user, db);
   };
@@ -99,7 +99,7 @@ export async function changeStatus(id, next, user, existingTransaction) {
           'UPDATE products SET stock=stock+@p1 OUTPUT inserted.id WHERE id=@p2 AND stock+@p1<=1000000',
           [item.quantity, item.product_id],
         );
-        if (!updated.rowCount)
+        if (!updated.rows.length)
           throw new AppError(
             409,
             'Stock capacity exceeded; adjust inventory before cancellation',

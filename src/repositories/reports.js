@@ -1,4 +1,5 @@
-import { pool, utcDateTime } from '../db.js';
+import { utcDateTime } from '../time.js';
+import { pool } from '../db.js';
 
 const dateRange = (column, from = '@p1', to = '@p2') =>
   `(${from} IS NULL OR ${column} >= ${from}) AND (${to} IS NULL OR ${column} < ${to})`;

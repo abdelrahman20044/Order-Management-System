@@ -1,4 +1,5 @@
-import { pool, utcDateTime } from '../db.js';
+import { utcDateTime } from '../time.js';
+import { pool } from '../db.js';
 import { requireFound, AppError } from '../errors.js';
 export function authorize(order, user) {
   if (user.role !== 'admin' && order.user_id !== user.id)

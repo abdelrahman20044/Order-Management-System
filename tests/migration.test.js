@@ -1,4 +1,5 @@
-import { test, expect, afterAll } from '@jest/globals';
+import {checkSchema} from '../src/readiness.js';
+import { test, expect, beforeEach, afterEach, afterAll } from '@jest/globals';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -9,18 +10,19 @@ import { config } from '../src/config.js';
 if (config.NODE_ENV !== 'test' || !config.DB_NAME.endsWith('_test'))
   throw new Error('Requires test database');
 const master = createPool('master');
-const database = `orders_migration_${randomUUID().replaceAll('-', '')}_test`;
-const pool = createPool(database);
-afterAll(async () => {
+let database, pool;
+beforeEach(async()=>{
+ database = `orders_migration_${randomUUID().replaceAll('-', '')}_test`;
+await master.batch(`CREATE DATABASE [${database}]`);
+ pool=createPool(database);
+});
+afterAll(()=>master.end());
+afterEach(async () => {
   await pool.end();
-  try {
     await master.batch(`DROP DATABASE IF EXISTS [${database}]`);
-  } finally {
-    await master.end();
-  }
+
 });
 test('forward migration preserves history, flags estimated backfills, and supports legacy orders', async () => {
-  await master.batch(`CREATE DATABASE [${database}]`);
   const db = pool;
   await db.batch(
     await readFile(new URL('../db/migrations/001_schema.sql', import.meta.url), 'utf8'),
@@ -67,7 +69,7 @@ test('forward migration preserves history, flags estimated backfills, and suppor
 });
 
 test('a late seed failure rolls back every table and a retry seeds exactly once', async () => {
-  await pool.batch('DELETE FROM orders; DELETE FROM users;');
+  await migrate();
   await pool.batch(`
     CREATE TRIGGER test_seed_sale ON inventory_movements AFTER INSERT AS
     IF EXISTS (SELECT 1 FROM inserted WHERE reason='SALE')
@@ -116,4 +118,18 @@ test('a late seed failure rolls back every table and a retry seeds exactly once'
   });
   await expect(seed()).resolves.toMatchObject({ stdout: expect.stringContaining('Seed skipped') });
   expect(await counts()).toMatchObject({ orders: 4, movements: 10 });
+});
+
+function migrate(){
+ return promisify(execFile)(process.execPath,['scripts/migrate.js'],{env:{...process.env,DB_NAME:database}});
+}
+test('concurrent migrators apply each file once and readiness rejects missing migrations or objects',async()=>{
+ await expect(checkSchema(pool)).rejects.toThrow();
+ const results=await Promise.all([migrate(),migrate()]);
+ expect(results.map(r=>r.stdout).join('').match(/Applied /g)).toHaveLength(3);
+ await checkSchema(pool);
+ await pool.query("DELETE FROM schema_migrations WHERE name='003_inventory_ledger.sql'");
+ await expect(checkSchema(pool)).rejects.toThrow('Required migrations');
+ await pool.query("INSERT INTO schema_migrations(name) VALUES('003_inventory_ledger.sql'); DROP TABLE inventory_movements");
+ await expect(checkSchema(pool)).rejects.toThrow();
 });

@@ -1,7 +1,8 @@
+import { utcDateTime } from './time.js';
 import { z } from 'zod';
 export const uuid = z.uuid().transform((value) => value.toLowerCase());
 export const idParams = z.object({ id: uuid }).strict();
-const password = z
+export const password = z
   .string()
   .min(12)
   .max(72)
@@ -44,20 +45,21 @@ export const productsQuery = z
   })
   .strict();
 export const status = z.enum(['PENDING', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED']);
-const date = z.iso.datetime({ offset: true });
-export const orderQuery = z
-  .object({ ...page, status: status.optional(), from: date.optional(), to: date.optional() })
-  .strict()
-  .refine((v) => !v.from || !v.to || new Date(v.from) <= new Date(v.to), 'from must precede to');
-export const reportQuery = z
-  .object({
-    from: date.optional(),
-    to: date.optional(),
-    limit: z.coerce.number().int().min(1).max(100).default(10),
-    threshold: z.coerce.number().int().min(0).max(1000000).default(10),
-  })
-  .strict()
-  .refine((v) => !v.from || !v.to || new Date(v.from) <= new Date(v.to), 'from must precede to');
+const date = z.iso.datetime({ offset:true }).refine(value=>utcDateTime(value)!==null,
+  'Expected a SQL Server UTC timestamp with at most seven fractional digits');
+const dated = (fields) => z.strictObject({ ...fields, from:date.optional(), to:date.optional() })
+  .refine(({from,to})=>!from || !to || utcDateTime(from) < utcDateTime(to),'from must precede to');
+export const orderQuery = dated({...page,status:status.optional()});
+const limit=z.coerce.number().int().min(1).max(100).default(10);
+export const reportQuery = {
+  revenue:dated({}), monthly_sales:dated({}), order_counts:dated({}),
+  top_products:dated({limit}), customer_history:dated({limit}),
+  low_stock:z.strictObject({limit,threshold:z.coerce.number().int().min(0).max(1000000).default(10)})
+};
+export const movementQuery = dated({...page, reason:z.enum(['ADJUSTMENT','SALE','CANCELLATION']).optional(),
+  actor_id:uuid.optional(), order_id:uuid.optional()});
+export const reconciliationQuery=z.strictObject({...page, product_id:uuid.optional(),
+  active:z.enum(['true','false']).optional(), status:z.enum(['MATCH','MISMATCH','UNKNOWN']).optional()});
 export const orderSchema = z
   .object({
     items: z

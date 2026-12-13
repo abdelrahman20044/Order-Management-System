@@ -53,7 +53,7 @@ async function revokeFamily(db, family) {
 }
 
 export async function rotate(token) {
-  if (!token) throw invalid();
+  validateToken(token);
   const digest = hashToken(token);
   const result = await transaction(async (db) => {
     const family = await lockFamily(db, digest);
@@ -76,9 +76,14 @@ export async function rotate(token) {
 }
 
 export async function logout(token) {
-  if (!token) return;
+  if (token === undefined) return;
+  validateToken(token);
   await transaction(async (db) => {
     const family = await lockFamily(db, hashToken(token));
     if (family) await revokeFamily(db, family);
   });
+}
+
+function validateToken(token){
+  if(typeof token !== 'string' || !/^[A-Za-z0-9_-]{64}$/.test(token)) throw invalid();
 }

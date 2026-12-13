@@ -1,7 +1,8 @@
+import {checkSchema} from './readiness.js';
 import { app, logger } from './app.js';
 import { config } from './config.js';
 import { pool } from './db.js';
-await pool.query('SELECT 1');
+await checkSchema();
 const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, 'API listening'));
 let stopping = false;
 function shutdown(signal) {
