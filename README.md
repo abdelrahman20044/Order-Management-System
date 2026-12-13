@@ -45,7 +45,7 @@ Requires Node.js 22.13+ (CI uses Node 22) and Microsoft SQL Server 2022. Start S
 3. Run `npm run db:init` if the database does not exist and your operator login can create it. You can also provision the database separately.
 4. Run `npm run migrate` using a login with schema change permission.
 5. Optionally run `npm run seed` for local sample data.
-6. Run `npm run dev` or `npm start`. Check `GET /health` for connectivity, required migration records and core table/column access. Startup performs the same checks.
+6. Run `npm run dev` or `npm start`. Check `GET /health` for connectivity, required migration records, critical unique indexes and core table/column access. Startup performs the same checks.
 
 The development seed creates `admin@example.com`, `maya@example.com` and `omar@example.com`, all using your `SEED_PASSWORD`. A single transaction creates the users, catalog, stock movements and four sample orders through the normal order services. Subsequent runs skip a database with users. The seed is disabled in production.
 
@@ -69,59 +69,61 @@ Compose binds the API and SQL Server to loopback, uses the local self-signed dat
 
 ### Environment variables
 
-| Variable                      | Purpose                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `DB_HOST`                     | SQL Server hostname. Default `localhost`.                                |
-| `DB_PORT`                     | SQL Server port. Default `1433`.                                         |
-| `DB_NAME`                     | Database name. Default `orders`.                                         |
-| `DB_USER`                     | SQL Server login. Compose provisions with `sa` and runs the API as `orders_app`.  |
-| `DB_APP_PASSWORD` | Separate Compose runtime password. Use 16–128 characters meeting SQL Server policy. |
-| `DB_PASSWORD`                 | SQL Server login password. Use a strong unique value.                    |
-| `DB_TRUST_SERVER_CERTIFICATE` | Defaults to `false`. Set `true` only for local self-signed certificates. |
-| `JWT_SECRET`                  | At least 32 characters of cryptographically random material.             |
-| `NODE_ENV`                    | development, test or production. Defaults to development.                |
-| `PORT`                        | API port for host-side commands. Default `3000`.                         |
-| `CORS_ORIGINS`                | Comma-separated browser origins. Default `http://localhost:3000`.        |
-| `LOG_LEVEL`                   | Pino level. Default info.                                                |
-| `SEED_PASSWORD`               | Development seed password, at least 12 UTF-16 code units and at most 72 UTF-8 bytes.                            |
+| Variable                      | Purpose                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `DB_HOST`                     | SQL Server hostname. Default `localhost`.                                            |
+| `DB_PORT`                     | SQL Server port. Default `1433`.                                                     |
+| `DB_NAME`                     | Database name. Default `orders`.                                                     |
+| `DB_USER`                     | SQL Server login. Compose provisions with `sa` and runs the API as `orders_app`.     |
+| `DB_APP_PASSWORD`             | Separate Compose runtime password. Use 16–128 characters meeting SQL Server policy.  |
+| `DB_PASSWORD`                 | SQL Server login password. Use a strong unique value.                                |
+| `DB_TRUST_SERVER_CERTIFICATE` | Defaults to `false`. Set `true` only for local self-signed certificates.             |
+| `JWT_SECRET`                  | At least 32 characters of cryptographically random material.                         |
+| `NODE_ENV`                    | development, test or production. Defaults to development.                            |
+| `PORT`                        | API port for host-side commands. Default `3000`.                                     |
+| `CORS_ORIGINS`                | Comma-separated browser origins. Default `http://localhost:3000`.                    |
+| `LOG_LEVEL`                   | Pino level. Default info.                                                            |
+| `SEED_PASSWORD`               | Development seed password, at least 12 UTF-16 code units and at most 72 UTF-8 bytes. |
 
 ## API reference
 
 All API routes start with `/api`. Use `Authorization: Bearer <accessToken>` for protected routes. Strict schemas reject unknown request fields. UUIDs are required for IDs. Update routes use full-resource `PUT`, not partial `PATCH`, except order status. All timestamps are ISO 8601 instants with timezone. For product and category updates, omitting `active` preserves the current state. Public detail requests for deactivated categories return 404. Date ranges are **from inclusive, to exclusive**, using the event dates documented below.
 
-| Method       | Path                             | Access            | Purpose                                                      |
-| ------------ | -------------------------------- | ----------------- | ------------------------------------------------------------ |
-| POST         | `/auth/register`                 | Public, limited   | name, email, password; always customer                       |
-| POST         | `/auth/login`                    | Public, limited   | email, password → access JWT and HttpOnly refresh cookie     |
-| POST         | `/auth/refresh`                  | Cookie, limited   | Rotate refresh token                                         |
-| POST         | `/auth/logout`                   | Cookie, limited   | Revoke refresh family, clear cookie                          |
-| GET          | `/auth/me`                       | Signed in         | Current public user                                          |
-| GET          | `/categories`, `/categories/:id` | Public            | List and view active categories                              |
-| POST         | `/categories`                    | Admin             | name, optional active                                        |
-| PUT / DELETE | `/categories/:id`                | Admin             | Full update / deactivate                                     |
-| GET          | `/products`                      | Public            | Search, filter, paginate and sort active catalog             |
-| GET          | `/products/:id`                  | Public            | Active product with category JOIN                            |
-| POST         | `/products`                      | Admin             | category_id, name, description, price_cents, optional active |
-| PUT / DELETE | `/products/:id`                  | Admin             | Full update / deactivate                                     |
-| POST         | `/products/:id/inventory`        | Admin             | Signed nonzero integer quantity adjustment                   |
-| POST         | `/orders`                        | Signed in         | items: product_id, quantity (1–100)                          |
-| GET          | `/orders`                        | Owner / admin     | Paginated order list; admins see all                         |
-| GET          | `/orders/:id`                    | Owner / admin     | Order with price/name snapshots                              |
-| GET          | `/orders/:id/history`            | Owner / admin     | Status, timestamp, actor audit entries                       |
-| POST         | `/orders/:id/cancel`             | Owner / admin     | Cancel pending or confirmed order                            |
-| PATCH        | `/orders/:id/status`             | Admin             | status; enforce allowed transition                           |
-| GET | `/products/:id/inventory/movements` | Admin | Movement ledger |
-| GET | `/reports/inventory-reconciliation` | Admin | Compare stored and expected stock |
-| GET          | `/reports/revenue`               | Admin             | Delivered revenue and order count                            |
-| GET          | `/reports/top-products`          | Admin             | Delivered units, revenue and dense rank                      |
-| GET          | `/reports/order-counts`          | Admin             | Counts grouped by status                                     |
-| GET          | `/reports/monthly-sales`         | Admin             | UTC months and prior active month's difference               |
-| GET          | `/reports/low-stock`             | Admin             | Active products at/below threshold                           |
-| GET          | `/reports/customer-history`      | Admin             | Customers including zero-purchase customers, totals          |
-| GET          | `/reports/customers/:id/orders`  | Admin             | Paginated purchase history                                   |
-| GET          | `/health`                        | Public, no prefix | Database readiness; 503 on failure                           |
+| Method       | Path                                | Access            | Purpose                                                      |
+| ------------ | ----------------------------------- | ----------------- | ------------------------------------------------------------ |
+| POST         | `/auth/register`                    | Public, limited   | name, email, password; always customer                       |
+| POST         | `/auth/login`                       | Public, limited   | email, password → access JWT and HttpOnly refresh cookie     |
+| POST         | `/auth/refresh`                     | Cookie, limited   | Rotate refresh token                                         |
+| POST         | `/auth/logout`                      | Cookie, limited   | Revoke refresh family, clear cookie                          |
+| GET          | `/auth/me`                          | Signed in         | Current public user                                          |
+| GET          | `/categories`, `/categories/:id`    | Public            | List and view active categories                              |
+| POST         | `/categories`                       | Admin             | name, optional active                                        |
+| PUT / DELETE | `/categories/:id`                   | Admin             | Full update / deactivate                                     |
+| GET          | `/products`                         | Public            | Search, filter, paginate and sort active catalog             |
+| GET          | `/products/:id`                     | Public            | Active product with category JOIN                            |
+| POST         | `/products`                         | Admin             | category_id, name, description, price_cents, optional active |
+| PUT / DELETE | `/products/:id`                     | Admin             | Full update / deactivate                                     |
+| POST         | `/products/:id/inventory`           | Admin             | Signed nonzero integer quantity adjustment                   |
+| POST         | `/orders`                           | Signed in         | items: product_id, quantity (1–100)                          |
+| GET          | `/orders`                           | Owner / admin     | Paginated order list; admins see all                         |
+| GET          | `/orders/:id`                       | Owner / admin     | Order with price/name snapshots                              |
+| GET          | `/orders/:id/history`               | Owner / admin     | Status, timestamp, actor audit entries                       |
+| POST         | `/orders/:id/cancel`                | Owner / admin     | Cancel pending or confirmed order                            |
+| PATCH        | `/orders/:id/status`                | Admin             | status; enforce allowed transition                           |
+| GET          | `/products/:id/inventory/movements` | Admin             | Movement ledger                                              |
+| GET          | `/reports/inventory-reconciliation` | Admin             | Compare stored and expected stock                            |
+| GET          | `/reports/revenue`                  | Admin             | Delivered revenue and order count                            |
+| GET          | `/reports/top-products`             | Admin             | Delivered units, revenue and dense rank                      |
+| GET          | `/reports/order-counts`             | Admin             | Counts grouped by status                                     |
+| GET          | `/reports/monthly-sales`            | Admin             | UTC months and prior active month's difference               |
+| GET          | `/reports/low-stock`                | Admin             | Active products at/below threshold                           |
+| GET          | `/reports/customer-history`         | Admin             | Customers including zero-purchase customers, totals          |
+| GET          | `/reports/customers/:id/orders`     | Admin             | Paginated purchase history                                   |
+| GET          | `/health`                           | Public, no prefix | Database readiness; 503 on failure                           |
 
-Catalog queries: `q`, `category_id`, `available=true|false`, `sort=name|price_cents|created_at`, `direction=asc|desc`, `page`, `limit`. Defaults: page 1, limit 20, created_at descending. Orders: `status`, `from`, `to`, `page`, `limit`. Sales and order-count reports accept `from` and `to`. Only top products and customer history also accept `limit` (default 10). Low-stock accepts only `threshold` and `limit` (both default 10). Unsupported filters return 400. Timestamps need a timezone and at most seven fractional digits. The inclusive start must precede the exclusive end in UTC. Customer order history accepts the same status, date and pagination filters as order lists. Maximum limit is 100. Search treats `%` and `_` as SQL wildcard characters; values remain parameterized.
+Catalog queries: `q`, `category_id`, `available=true|false`, `sort=name|price_cents|created_at`, `direction=asc|desc`, `page`, `limit`. Defaults: page 1, limit 20, created_at descending. Orders: `status`, `from`, `to`, `page`, `limit`.
+
+Sales and order-count reports accept `from` and `to`. Only top products and customer history also accept `limit` (default 10). Low-stock accepts only `threshold` and `limit` (both default 10). Unsupported filters return 400. Timestamps need a timezone and at most seven fractional digits. The inclusive start must precede the exclusive end in UTC. Customer order history accepts the same status, date and pagination filters as order lists. Maximum limit is 100. Search treats `%` and `_` as SQL wildcard characters; values remain parameterized.
 
 Import [openapi.json](docs/openapi.json) into Postman or Swagger Editor for exploration, including request schemas and authentication. Errors use `{ "error": { "code", "message", "requestId", "details"? } }`. Typical statuses: 201 creation, 200 read/update, 204 logout, 400 validation, 401 authentication, 403 forbidden, 404 missing/other owner's order, 409 stock/state/uniqueness conflict, 429 auth rate limit, 500 unexpected failure. Never return internal SQL errors or password hashes. Every response has `X-Request-ID`; structured logs redact auth and cookie headers and never log request bodies.
 
@@ -186,7 +188,9 @@ bcrypt cost 12; passwords are at least 12 UTF-16 code units and at most 72 UTF-8
 
 Access JWTs expire in 15 minutes and validate algorithm, issuer, audience and signature. Roles come from the current database user, not stale JWT claims. Refresh tokens are 48 random bytes, stored only as SHA-256 hashes, and expire after seven days; rotation extends that window. Cookies are HttpOnly, SameSite=Strict and Secure in production. Authentication routes reject supplied browser origins outside the configured list. Access JWTs should stay in client memory; same-origin browsers should use credentials for cookies. No token in URLs or logs.
 
-Rotation and logout acquire the same transaction-owned lock for the refresh family. Rotation re-reads the token after acquiring the lock. Reusing a revoked token revokes the entire family **and commits that revocation before returning 401**. Clients must serialize refresh requests; concurrent refresh or retrying a consumed token intentionally invalidates the family. Logout revokes the family; existing access JWTs remain valid for at most 15 minutes. Add a denylist if immediate JWT revocation becomes a requirement. Run `npm run tokens:cleanup` daily with an operator login. A family is deleted only when its latest expiry is over seven days old. This grace period retains replay evidence through the entire active session. Malformed refresh cookies return 401 and are cleared. A server failure leaves the cookie intact. This sample uses a per-process auth limiter (100 requests/15 min/IP); use shared storage for multiple API instances.
+Rotation and logout acquire the same transaction-owned lock for the refresh family. Rotation re-reads the token after acquiring the lock. Reusing a revoked token revokes the entire family **and commits that revocation before returning 401**. Clients must serialize refresh requests; concurrent refresh or retrying a consumed token intentionally invalidates the family. Logout revokes the family; existing access JWTs remain valid for at most 15 minutes. Add a denylist if immediate JWT revocation becomes a requirement.
+
+Run `npm run tokens:cleanup` daily with an operator login. A family is deleted only when its latest expiry is over seven days old. This grace period retains replay evidence through the entire active session. Malformed refresh cookies return 401 and are cleared. A server failure leaves the cookie intact. This sample uses a per-process auth limiter (100 requests/15 min/IP); use shared storage for multiple API instances.
 
 ## Transactions and order lifecycle
 

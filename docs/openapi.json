@@ -28,15 +28,10 @@
                   "properties": {
                     "status": {
                       "type": "string",
-                      "enum": [
-                        "ok",
-                        "unavailable"
-                      ]
+                      "enum": ["ok", "unavailable"]
                     }
                   },
-                  "required": [
-                    "status"
-                  ],
+                  "required": ["status"],
                   "additionalProperties": false
                 }
               }
@@ -121,14 +116,10 @@
                   "properties": {
                     "status": {
                       "type": "string",
-                      "enum": [
-                        "unavailable"
-                      ]
+                      "enum": ["unavailable"]
                     }
                   },
-                  "required": [
-                    "status"
-                  ],
+                  "required": ["status"],
                   "additionalProperties": false
                 }
               }
@@ -1065,9 +1056,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "message"
-                  ],
+                  "required": ["message"],
                   "additionalProperties": false
                 }
               }
@@ -1193,10 +1182,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
+              "enum": ["true", "false"]
             }
           },
           {
@@ -1204,11 +1190,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "name",
-                "price_cents",
-                "created_at"
-              ],
+              "enum": ["name", "price_cents", "created_at"],
               "default": "created_at"
             }
           },
@@ -1217,10 +1199,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
+              "enum": ["asc", "desc"],
               "default": "desc"
             }
           }
@@ -1653,9 +1632,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "message"
-                  ],
+                  "required": ["message"],
                   "additionalProperties": false
                 }
               }
@@ -1775,15 +1752,11 @@
                     "minimum": -1000000,
                     "maximum": 1000000,
                     "not": {
-                      "enum": [
-                        0
-                      ]
+                      "enum": [0]
                     }
                   }
                 },
-                "required": [
-                  "quantity"
-                ],
+                "required": ["quantity"],
                 "additionalProperties": false
               }
             }
@@ -2021,13 +1994,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "PENDING",
-                "CONFIRMED",
-                "SHIPPED",
-                "DELIVERED",
-                "CANCELLED"
-              ]
+              "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
             }
           },
           {
@@ -2477,18 +2444,10 @@
                 "properties": {
                   "status": {
                     "type": "string",
-                    "enum": [
-                      "PENDING",
-                      "CONFIRMED",
-                      "SHIPPED",
-                      "DELIVERED",
-                      "CANCELLED"
-                    ]
+                    "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
                   }
                 },
-                "required": [
-                  "status"
-                ],
+                "required": ["status"],
                 "additionalProperties": false
               }
             }
@@ -3340,13 +3299,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "PENDING",
-                "CONFIRMED",
-                "SHIPPED",
-                "DELIVERED",
-                "CANCELLED"
-              ]
+              "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
             }
           },
           {
@@ -3492,16 +3445,11 @@
                 }
               }
             },
-            "required": [
-              "code",
-              "message"
-            ],
+            "required": ["code", "message"],
             "additionalProperties": false
           }
         },
-        "required": [
-          "error"
-        ],
+        "required": ["error"],
         "additionalProperties": false
       },
       "User": {
@@ -3520,18 +3468,10 @@
           },
           "role": {
             "type": "string",
-            "enum": [
-              "customer",
-              "admin"
-            ]
+            "enum": ["customer", "admin"]
           }
         },
-        "required": [
-          "id",
-          "name",
-          "email",
-          "role"
-        ],
+        "required": ["id", "name", "email", "role"],
         "additionalProperties": false
       },
       "Register": {
@@ -3554,11 +3494,7 @@
             "description": "At most 72 UTF-8 bytes."
           }
         },
-        "required": [
-          "name",
-          "email",
-          "password"
-        ],
+        "required": ["name", "email", "password"],
         "additionalProperties": false
       },
       "Login": {
@@ -3575,10 +3511,7 @@
             "description": "At most 72 UTF-8 bytes."
           }
         },
-        "required": [
-          "email",
-          "password"
-        ],
+        "required": ["email", "password"],
         "additionalProperties": false
       },
       "Tokens": {
@@ -3592,21 +3525,14 @@
           },
           "tokenType": {
             "type": "string",
-            "enum": [
-              "Bearer"
-            ]
+            "enum": ["Bearer"]
           },
           "expiresIn": {
             "type": "integer",
             "minimum": 1
           }
         },
-        "required": [
-          "user",
-          "accessToken",
-          "tokenType",
-          "expiresIn"
-        ],
+        "required": ["user", "accessToken", "tokenType", "expiresIn"],
         "additionalProperties": false
       },
       "CategoryInput": {
@@ -3621,9 +3547,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "additionalProperties": false
       },
       "Category": {
@@ -3640,11 +3564,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "active"
-        ],
+        "required": ["id", "name", "active"],
         "additionalProperties": false
       },
       "ProductInput": {
@@ -3673,11 +3593,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "category_id",
-          "name",
-          "price_cents"
-        ],
+        "required": ["category_id", "name", "price_cents"],
         "additionalProperties": false
       },
       "Product": {
@@ -3746,10 +3662,7 @@
                   "maximum": 100
                 }
               },
-              "required": [
-                "product_id",
-                "quantity"
-              ],
+              "required": ["product_id", "quantity"],
               "additionalProperties": false
             },
             "minItems": 1,
@@ -3757,9 +3670,7 @@
             "description": "Distinct product IDs only. Prices and totals are computed by the server."
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "additionalProperties": false
       },
       "OrderItem": {
@@ -3782,12 +3693,7 @@
             "minimum": 1
           }
         },
-        "required": [
-          "product_id",
-          "product_name",
-          "quantity",
-          "unit_price_cents"
-        ],
+        "required": ["product_id", "product_name", "quantity", "unit_price_cents"],
         "additionalProperties": false
       },
       "HistoryEntry": {
@@ -3798,13 +3704,7 @@
             "properties": {
               "status": {
                 "type": "string",
-                "enum": [
-                  "PENDING",
-                  "CONFIRMED",
-                  "SHIPPED",
-                  "DELIVERED",
-                  "CANCELLED"
-                ]
+                "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
               },
               "at": {
                 "type": "string",
@@ -3815,28 +3715,16 @@
                 "format": "uuid"
               }
             },
-            "required": [
-              "status",
-              "at",
-              "actor_id"
-            ],
+            "required": ["status", "at", "actor_id"],
             "additionalProperties": false
           },
           {
             "type": "object",
-            "required": [
-              "status"
-            ],
+            "required": ["status"],
             "properties": {
               "status": {
                 "type": "string",
-                "enum": [
-                  "PENDING",
-                  "CONFIRMED",
-                  "SHIPPED",
-                  "DELIVERED",
-                  "CANCELLED"
-                ]
+                "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
               },
               "at": {
                 "type": "string",
@@ -3874,18 +3762,12 @@
           "quantity": {
             "type": "integer",
             "not": {
-              "enum": [
-                0
-              ]
+              "enum": [0]
             }
           },
           "reason": {
             "type": "string",
-            "enum": [
-              "SALE",
-              "CANCELLATION",
-              "ADJUSTMENT"
-            ]
+            "enum": ["SALE", "CANCELLATION", "ADJUSTMENT"]
           },
           "created_at": {
             "type": "string",
@@ -3942,11 +3824,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "MATCH",
-              "MISMATCH",
-              "UNKNOWN"
-            ]
+            "enum": ["MATCH", "MISMATCH", "UNKNOWN"]
           }
         },
         "required": [
@@ -3976,13 +3854,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "PENDING",
-              "CONFIRMED",
-              "SHIPPED",
-              "DELIVERED",
-              "CANCELLED"
-            ]
+            "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
           },
           "total_cents": {
             "type": "string",
@@ -4044,10 +3916,7 @@
             "minimum": 0
           }
         },
-        "required": [
-          "revenue_cents",
-          "delivered_orders"
-        ],
+        "required": ["revenue_cents", "delivered_orders"],
         "additionalProperties": false
       },
       "TopProduct": {
@@ -4075,13 +3944,7 @@
             "description": "Integer cents serialized as a decimal string (SQL Server bigint)."
           }
         },
-        "required": [
-          "id",
-          "name",
-          "units",
-          "revenue_cents",
-          "sales_rank"
-        ],
+        "required": ["id", "name", "units", "revenue_cents", "sales_rank"],
         "additionalProperties": false
       },
       "OrderCount": {
@@ -4089,23 +3952,14 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": [
-              "PENDING",
-              "CONFIRMED",
-              "SHIPPED",
-              "DELIVERED",
-              "CANCELLED"
-            ]
+            "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
           },
           "count": {
             "type": "integer",
             "minimum": 0
           }
         },
-        "required": [
-          "status",
-          "count"
-        ],
+        "required": ["status", "count"],
         "additionalProperties": false
       },
       "MonthlySales": {
@@ -4130,12 +3984,7 @@
             "description": "Signed cents difference; null for the first active month."
           }
         },
-        "required": [
-          "month",
-          "revenue_cents",
-          "orders",
-          "change_from_previous_active_month_cents"
-        ],
+        "required": ["month", "revenue_cents", "orders", "change_from_previous_active_month_cents"],
         "additionalProperties": false
       },
       "LowStock": {
@@ -4156,12 +4005,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "stock",
-          "category_name"
-        ],
+        "required": ["id", "name", "stock", "category_name"],
         "additionalProperties": false
       },
       "CustomerHistory": {
@@ -4214,13 +4058,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "PENDING",
-              "CONFIRMED",
-              "SHIPPED",
-              "DELIVERED",
-              "CANCELLED"
-            ]
+            "enum": ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
           },
           "total_cents": {
             "type": "string",
@@ -4232,12 +4070,7 @@
             "format": "date-time"
           }
         },
-        "required": [
-          "id",
-          "status",
-          "total_cents",
-          "created_at"
-        ],
+        "required": ["id", "status", "total_cents", "created_at"],
         "additionalProperties": false
       },
       "Products": {
@@ -4263,12 +4096,7 @@
             "maximum": 100
           }
         },
-        "required": [
-          "data",
-          "total",
-          "page",
-          "limit"
-        ],
+        "required": ["data", "total", "page", "limit"],
         "additionalProperties": false
       },
       "Orders": {
@@ -4294,12 +4122,7 @@
             "maximum": 100
           }
         },
-        "required": [
-          "data",
-          "total",
-          "page",
-          "limit"
-        ],
+        "required": ["data", "total", "page", "limit"],
         "additionalProperties": false
       },
       "Movements": {
@@ -4324,12 +4147,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "data",
-          "page",
-          "limit",
-          "has_more"
-        ],
+        "required": ["data", "page", "limit", "has_more"],
         "additionalProperties": false
       },
       "Balances": {
@@ -4354,12 +4172,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "data",
-          "page",
-          "limit",
-          "has_more"
-        ],
+        "required": ["data", "page", "limit", "has_more"],
         "additionalProperties": false
       }
     }

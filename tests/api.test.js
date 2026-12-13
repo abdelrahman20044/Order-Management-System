@@ -946,22 +946,26 @@ if (process.env.TEST_COMPOSE_API === 'true') {
   });
 }
 
-test('concurrent conflicting adjustments commit only the winning payload',async()=>{
-  const pair=await Promise.all([adjust(1,'contest'),adjust(2,'contest')]);
-  expect(pair.map(r=>r.status).sort()).toEqual([200,409]);
-  const winner=pair.find(r=>r.status===200);
-  expect(pair.find(r=>r.status===409).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+test('concurrent conflicting adjustments commit only the winning payload', async () => {
+  const pair = await Promise.all([adjust(1, 'contest'), adjust(2, 'contest')]);
+  expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
+  const winner = pair.find((r) => r.status === 200);
+  expect(pair.find((r) => r.status === 409).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
   expect(await count('inventory_movements')).toBe(1);
   expect(await stock(product.id)).toBe(winner.body.stock);
-  await expect(pool.query(`
+  await expect(
+    pool.query(`
     INSERT INTO inventory_movements(product_id,actor_id,quantity,reason,adjustment_key,adjustment_result)
-    SELECT product_id,actor_id,quantity,reason,adjustment_key,adjustment_result FROM inventory_movements`))
-    .rejects.toMatchObject({number:2601});
+    SELECT product_id,actor_id,quantity,reason,adjustment_key,adjustment_result FROM inventory_movements`),
+  ).rejects.toMatchObject({ number: 2601 });
 });
-test('health becomes unavailable when a required migration record is missing',async()=>{
-  const name='003_inventory_ledger.sql';
-  await pool.query('DELETE FROM schema_migrations WHERE name=@p1',[name]);
-  try {await request(app).get('/health').expect(503,{status:'unavailable'});}
-  finally {await pool.query('INSERT INTO schema_migrations(name) VALUES(@p1)',[name]);}
+test('health becomes unavailable when a required migration record is missing', async () => {
+  const name = '003_inventory_ledger.sql';
+  await pool.query('DELETE FROM schema_migrations WHERE name=@p1', [name]);
+  try {
+    await request(app).get('/health').expect(503, { status: 'unavailable' });
+  } finally {
+    await pool.query('INSERT INTO schema_migrations(name) VALUES(@p1)', [name]);
+  }
   await request(app).get('/health').expect(200);
 });

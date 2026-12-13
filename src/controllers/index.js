@@ -23,17 +23,19 @@ function tokens(res, result) {
   });
 }
 export const login = async (req, res) => tokens(res, await auth.login(req.validated.body));
-async function withRefreshCookie(req,res,operation){
-  try {return await operation(req.cookies.refresh_token);}
-  catch(error){
+async function withRefreshCookie(req, res, operation) {
+  try {
+    return await operation(req.cookies.refresh_token);
+  } catch (error) {
     if (error instanceof AppError && error.status === 401)
       res.clearCookie('refresh_token', cookieOptions);
     throw error;
   }
 }
-export const refresh = async (req,res)=>tokens(res,await withRefreshCookie(req,res,auth.rotate));
-export const logout = async (req,res)=>{
-  await withRefreshCookie(req,res,auth.logout);
-  res.clearCookie('refresh_token',cookieOptions);
+export const refresh = async (req, res) =>
+  tokens(res, await withRefreshCookie(req, res, auth.rotate));
+export const logout = async (req, res) => {
+  await withRefreshCookie(req, res, auth.logout);
+  res.clearCookie('refresh_token', cookieOptions);
   res.status(204).end();
 };

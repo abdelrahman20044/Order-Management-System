@@ -35,17 +35,12 @@ jobs:
           } >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run lint
-      - name: Check generated source
+      - run: npm run format:check
+      - name: Check OpenAPI matches its generator
         run: |
           npm run docs:generate
-          npm run format
-          node --input-type=module <<'NODE'
-          import {gzipSync} from 'node:zlib';
-          import {execFileSync} from 'node:child_process';
-          const patch=execFileSync('git',['diff','--no-color','--']);
-          const data=gzipSync(patch).toString('base64');
-          for(const [i,line] of data.match(/.{1,1000}/g).entries()) console.log('FORMAT_DELTA '+i+' '+line);
-          NODE
+          ./node_modules/.bin/prettier --write docs/openapi.json
+          git diff --exit-code -- docs/openapi.json
       - run: npm run docs:check
       - name: Start SQL Server, migrations and API through Compose
         id: database
@@ -70,8 +65,9 @@ jobs:
           JOIN categories c ON c.id=p.category_id WHERE p.id=@p1;
           SQL
           grep -E 'logical reads|CPU time' /tmp/lookup.txt | cut -c1-250
+          grep -q ActualRows /tmp/lookup.txt
           grep -oE 'PhysicalOp="[^"]+"|Index="[^"]+"|ActualRows="[0-9]+"' /tmp/lookup.txt | head -20
-      - run: node scripts/benchmark.js
+      - run: npm run benchmark
       - name: Verify estimated SQL Server query plans
         run: |
           npm run explain > /tmp/orders-plans.xml
@@ -93,7 +89,6 @@ jobs:
         with:
           name: coverage
           path: coverage/
-
       - name: Scan tracked files for secrets
         run: |
           mkdir /tmp/orders-source
@@ -102,9 +97,3 @@ jobs:
           "$(go env GOPATH)/bin/gitleaks" dir /tmp/orders-source --redact --no-banner --max-target-megabytes 2 --log-level warn
       - run: npm audit --omit=dev
       - run: npm audit --audit-level=high
-      - name: Check supported upstream dependency ranges
-        run: |
-          npm view @jest/reporters@latest version dependencies.glob
-          npm view jest-config@latest version dependencies.glob
-          npm view test-exclude@latest version dependencies.glob dependencies.minimatch
-          npm view glob@13 version dependencies.minimatch | tail -5
