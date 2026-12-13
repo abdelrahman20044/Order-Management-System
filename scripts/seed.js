@@ -5,7 +5,8 @@ import { config } from '../src/config.js';
 import { create, changeStatus } from '../src/services/orders.js';
 if (config.NODE_ENV === 'production') throw new Error('Development seed is disabled in production');
 const password = process.env.SEED_PASSWORD;
-if (!passwordSchema.safeParse(password).success) throw new Error('SEED_PASSWORD requires at least 12 characters and at most 72 UTF-8 bytes');
+if (!passwordSchema.safeParse(password).success)
+  throw new Error('SEED_PASSWORD requires at least 12 characters and at most 72 UTF-8 bytes');
 try {
   const seeded = await transaction(async (db) => {
     await lockTransaction(db, 'orders:development-seed');

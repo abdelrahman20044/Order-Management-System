@@ -2,8 +2,6 @@ x-application-environment: &database-environment
   DB_HOST: db
   DB_PORT: 1433
   DB_NAME: ${DB_NAME:-orders}
-  DB_USER: sa
-  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
   DB_TRUST_SERVER_CERTIFICATE: 'true'
   JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
 
@@ -30,8 +28,12 @@ services:
       start_period: 15s
   migrate:
     build: .
-    environment: *database-environment
-    command: ['sh', '-c', 'npm run db:init && npm run migrate']
+    environment:
+      <<: *database-environment
+      DB_USER: sa
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
+    command: ['sh', '-c', 'npm run db:init && npm run migrate && npm run db:grant']
     depends_on:
       db:
         condition: service_healthy
@@ -39,6 +41,8 @@ services:
     build: .
     environment:
       <<: *database-environment
+      DB_USER: orders_app
+      DB_PASSWORD: ${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}
       NODE_ENV: ${NODE_ENV:-development}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       LOG_LEVEL: ${LOG_LEVEL:-info}

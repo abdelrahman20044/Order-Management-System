@@ -1,8 +1,18 @@
 import { pool } from '../db.js';
 import { requireFound } from '../errors.js';
 export function productColumns(alias) {
-  return ['id','category_id','name','description','price_cents','stock','active','created_at']
-    .map(column=>`${alias}.${column}`).join(', ');
+  return [
+    'id',
+    'category_id',
+    'name',
+    'description',
+    'price_cents',
+    'stock',
+    'active',
+    'created_at',
+  ]
+    .map((column) => `${alias}.${column}`)
+    .join(', ');
 }
 export const categories = async () =>
   (await pool.query('SELECT * FROM categories WHERE active=1 ORDER BY name')).rows;

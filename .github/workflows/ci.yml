@@ -21,13 +21,15 @@ jobs:
       - name: Generate disposable database and application credentials
         run: |
           sql_password="Ci9!$(openssl rand -hex 24)"
+          app_password="Api9!$(openssl rand -hex 24)"
           jwt_secret="$(openssl rand -hex 32)"
           seed_password="$(openssl rand -hex 24)"
-          for secret in "$sql_password" "$jwt_secret" "$seed_password"; do
+          for secret in "$app_password" "$sql_password" "$jwt_secret" "$seed_password"; do
             echo "::add-mask::$secret"
           done
           {
             echo "DB_PASSWORD=$sql_password"
+            echo "DB_APP_PASSWORD=$app_password"
             echo "JWT_SECRET=$jwt_secret"
             echo "SEED_PASSWORD=$seed_password"
           } >> "$GITHUB_ENV"
@@ -54,6 +56,7 @@ jobs:
       - name: Verify repeatable migration and development seed
         run: |
           npm run migrate
+          npm run db:grant
           npm run seed
           npm run seed
       - name: Capture actual plan and IO for the order product lookup
@@ -75,15 +78,27 @@ jobs:
           grep -q ShowPlanXML /tmp/orders-plans.xml
       - name: Run integration tests against SQL Server
         if: ${{ !cancelled() && steps.database.outcome == 'success' }}
-        run: npm run test:coverage
+        env:
+          TEST_COMPOSE_API: 'true'
+        run: |
+          npm test -- tests/migration.test.js -t "late seed failure"
+          npm run test:coverage
       - name: Show container status on failure
         if: failure()
-        run: docker compose ps -a
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=30 migrate api
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: coverage
           path: coverage/
 
+      - name: Scan tracked files for secrets
+        run: |
+          mkdir /tmp/orders-source
+          git archive HEAD | tar -x -C /tmp/orders-source
+          go install github.com/zricethezav/gitleaks/v8@v8.24.3
+          "$(go env GOPATH)/bin/gitleaks" dir /tmp/orders-source --redact --no-banner --max-target-megabytes 2 --log-level warn
       - run: npm audit --omit=dev
       - run: npm audit --audit-level=high

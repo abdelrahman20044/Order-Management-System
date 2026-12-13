@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { transaction, lockTransaction } from '../db.js';
 import { AppError, requireFound } from '../errors.js';
-import { get, authorize } from '../repositories/orders.js';
+import { get, authorize, publicOrder } from '../repositories/orders.js';
 export const transitions = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
   CONFIRMED: ['SHIPPED', 'CANCELLED'],
@@ -60,23 +60,29 @@ export async function create(items, user, idempotencyKey, existingTransaction) {
            (SELECT 'PENDING' AS status, CONCAT(CONVERT(varchar(23),@at,126),'Z') AS [at],
             @p1 AS actor_id FOR JSON PATH);
          INSERT INTO orders(user_id,total_cents,idempotency_key,request_hash,history)
-           OUTPUT inserted.id VALUES(@p1,@p2,@p3,@p4,@history);`,
+           OUTPUT inserted.* VALUES(@p1,@p2,@p3,@p4,@history);`,
         [user.id, total, idempotencyKey ?? null, requestHash],
       )
     ).rows[0];
+    // Return inserted snapshots directly. Re-reading a small order_items table can
+    // scan unrelated uncommitted rows and deadlock concurrent creators.
+    const lines=[];
     for (const item of sorted) {
       const p = products.get(item.product_id);
       // Keep the same per-product lock and write order with one round trip per line.
-      await db.query(`
+      const line=await db.query(
+        `
         UPDATE products SET stock=stock-@p1 WHERE id=@p2;
         INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price_cents)
+        OUTPUT inserted.product_id,inserted.product_name,inserted.quantity,inserted.unit_price_cents
         VALUES(@p3,@p2,@p4,@p1,@p5);
         INSERT INTO inventory_movements(product_id,order_id,actor_id,quantity,reason)
         VALUES(@p2,@p3,@p6,-@p1,'SALE');`,
-        [item.quantity,p.id,order.id,p.name,p.price_cents,user.id]);
-
+        [item.quantity, p.id, order.id, p.name, p.price_cents, user.id],
+      );
+      lines.push(line.rows[0]);
     }
-    return get(order.id, user, db);
+    return {...publicOrder(order),items:lines};
   };
   return existingTransaction ? work(existingTransaction) : transaction(work);
 }

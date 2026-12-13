@@ -84,6 +84,6 @@ export async function logout(token) {
   });
 }
 
-function validateToken(token){
-  if(typeof token !== 'string' || !/^[A-Za-z0-9_-]{64}$/.test(token)) throw invalid();
+function validateToken(token) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{64}$/.test(token)) throw invalid();
 }

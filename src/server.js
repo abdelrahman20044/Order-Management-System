@@ -1,4 +1,4 @@
-import {checkSchema} from './readiness.js';
+import { checkSchema } from './readiness.js';
 import { app, logger } from './app.js';
 import { config } from './config.js';
 import { pool } from './db.js';

@@ -27,8 +27,10 @@ try {
           await create(items, user, undefined, {
             async query(...args) {
               calls++;
-              try {return await db.query(...args);} catch(error){
-                if(error.number===1205)console.log('DEADLOCK',args[0]);
+              try {
+                return await db.query(...args);
+              } catch (error) {
+                if (error.number === 1205) console.log('DEADLOCK', args[0]);
                 throw error;
               }
             },
@@ -48,12 +50,15 @@ try {
       for (let i = 0; i < 5; i++) samples.push(await sample(items));
       console.log('BENCH', n, JSON.stringify(samples.sort((a, b) => a.ms - b.ms)));
     }
-    await Promise.all(products.slice(0,5).map(()=>pool.query('SELECT 1')));
+    await Promise.all(products.slice(0, 5).map(() => pool.query('SELECT 1')));
     for (const hot of [false, true]) {
       const start = performance.now();
-      const results=await Promise.allSettled(products.slice(0, 5).map((p) => sample([hot ? products[0] : p])));
-      for(const result of results)if(result.status==='rejected'&&result.reason.number!==1205)throw result.reason;
-      console.log('VICTIMS',results.filter(r=>r.status==='rejected').length);
+      const results = await Promise.allSettled(
+        products.slice(0, 5).map((p) => sample([hot ? products[0] : p])),
+      );
+      for (const result of results)
+        if (result.status === 'rejected') throw result.reason;
+      console.log('VICTIMS', results.filter((r) => r.status === 'rejected').length);
       console.log('FIVE BUYERS', hot ? 'shared' : 'distinct', performance.now() - start);
     }
   } finally {

@@ -19,7 +19,10 @@
     "explain": "node scripts/explain.js",
     "docs:generate": "node scripts/generate-openapi.js",
     "docs:check": "node scripts/check-openapi.js",
-    "db:init": "node scripts/init-db.js"
+    "db:init": "node scripts/init-db.js",
+    "db:grant": "node scripts/grant.js",
+    "tokens:cleanup": "node scripts/cleanup.js",
+    "benchmark": "node scripts/benchmark.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

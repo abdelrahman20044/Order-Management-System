@@ -2,13 +2,14 @@ import { pool } from '../db.js';
 import { utcDateTime } from '../time.js';
 import { requireFound } from '../errors.js';
 
-function pageResult(rows, {page,limit}) {
-  return {data:rows.slice(0,limit),page,limit,has_more:rows.length>limit};
+function pageResult(rows, { page, limit }) {
+  return { data: rows.slice(0, limit), page, limit, has_more: rows.length > limit };
 }
 
-export async function movements(id,q){
-  requireFound((await pool.query('SELECT id FROM products WHERE id=@p1',[id])).rows[0]);
-  const {rows}=await pool.query(`
+export async function movements(id, q) {
+  requireFound((await pool.query('SELECT id FROM products WHERE id=@p1', [id])).rows[0]);
+  const { rows } = await pool.query(
+    `
     SELECT id, product_id, order_id, actor_id, quantity, reason,
            CONCAT(CONVERT(varchar(27),created_at,126),'Z') AS created_at
     FROM inventory_movements
@@ -20,13 +21,23 @@ export async function movements(id,q){
       AND (@p6 IS NULL OR created_at<@p6)
     ORDER BY inventory_movements.created_at DESC, id
     OFFSET @p7 ROWS FETCH NEXT @p8 ROWS ONLY`,
-    [id,q.reason??null,q.actor_id??null,q.order_id??null,utcDateTime(q.from),utcDateTime(q.to),
-    (q.page-1)*q.limit,q.limit+1]);
-  return pageResult(rows,q);
+    [
+      id,
+      q.reason ?? null,
+      q.actor_id ?? null,
+      q.order_id ?? null,
+      utcDateTime(q.from),
+      utcDateTime(q.to),
+      (q.page - 1) * q.limit,
+      q.limit + 1,
+    ],
+  );
+  return pageResult(rows, q);
 }
 
-export async function balances(db,q){
-  const {rows}=await db.query(`
+export async function balances(db, q) {
+  const { rows } = await db.query(
+    `
     WITH balances AS (
       SELECT p.id AS product_id, p.name, p.active, p.stock, p.opening_stock,
              COUNT(m.id) AS movement_count,
@@ -49,7 +60,13 @@ export async function balances(db,q){
     WHERE @p3 IS NULL OR status=@p3
     ORDER BY product_id
     OFFSET @p4 ROWS FETCH NEXT @p5 ROWS ONLY`,
-    [q.product_id??null,q.active===undefined?null:q.active==='true',q.status??null,
-    (q.page-1)*q.limit,q.limit+1]);
-  return pageResult(rows,q);
+    [
+      q.product_id ?? null,
+      q.active === undefined ? null : q.active === 'true',
+      q.status ?? null,
+      (q.page - 1) * q.limit,
+      q.limit + 1,
+    ],
+  );
+  return pageResult(rows, q);
 }

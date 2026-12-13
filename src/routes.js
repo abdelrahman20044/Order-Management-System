@@ -1,4 +1,4 @@
-import {movements} from './repositories/inventory.js';
+import { movements } from './repositories/inventory.js';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
@@ -8,7 +8,7 @@ import * as v from './validation.js';
 import { respond, login, refresh, logout } from './controllers/index.js';
 import * as auth from './services/auth.js';
 import * as catalog from './repositories/catalog.js';
-import { adjustStock,reconcile } from './services/catalog.js';
+import { adjustStock, reconcile } from './services/catalog.js';
 import * as orders from './repositories/orders.js';
 import * as orderService from './services/orders.js';
 import * as reports from './repositories/reports.js';
@@ -122,10 +122,23 @@ routes.post(
   admin,
   params,
   body(v.inventorySchema),
-  respond((r) => adjustStock(r.validated.params.id, r.validated.body.quantity, r.user.id,v.idempotencyKey.parse(r.get("Idempotency-Key")))),
+  respond((r) =>
+    adjustStock(
+      r.validated.params.id,
+      r.validated.body.quantity,
+      r.user.id,
+      v.idempotencyKey.parse(r.get('Idempotency-Key')),
+    ),
+  ),
 );
-routes.get('/products/:id/inventory/movements',authenticate,admin,params,query(v.movementQuery),
-  respond(r=>movements(r.validated.params.id,r.validated.query)));
+routes.get(
+  '/products/:id/inventory/movements',
+  authenticate,
+  admin,
+  params,
+  query(v.movementQuery),
+  respond((r) => movements(r.validated.params.id, r.validated.query)),
+);
 routes.use('/orders', authenticate);
 routes.post(
   '/orders',
@@ -164,7 +177,11 @@ routes.patch(
   respond((r) => orderService.changeStatus(r.params.id, r.validated.body.status, r.user)),
 );
 routes.use('/reports', authenticate, admin);
-routes.get('/reports/inventory-reconciliation',query(v.reconciliationQuery),respond(r=>reconcile(r.validated.query)));
+routes.get(
+  '/reports/inventory-reconciliation',
+  query(v.reconciliationQuery),
+  respond((r) => reconcile(r.validated.query)),
+);
 for (const name of Object.keys(reports.reportSql))
   routes.get(
     `/reports/${name.replaceAll('_', '-')}`,

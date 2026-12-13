@@ -27,14 +27,17 @@ export const refresh = async (req, res) => {
   try {
     return tokens(res, await auth.rotate(req.cookies.refresh_token));
   } catch (error) {
-    if(error instanceof AppError && error.status===401) res.clearCookie('refresh_token', cookieOptions);
+    if (error instanceof AppError && error.status === 401)
+      res.clearCookie('refresh_token', cookieOptions);
     throw error;
   }
 };
 export const logout = async (req, res) => {
-  try {await auth.logout(req.cookies.refresh_token);}
-  catch(error){
-    if(error instanceof AppError && error.status===401) res.clearCookie('refresh_token',cookieOptions);
+  try {
+    await auth.logout(req.cookies.refresh_token);
+  } catch (error) {
+    if (error instanceof AppError && error.status === 401)
+      res.clearCookie('refresh_token', cookieOptions);
     throw error;
   }
   res.clearCookie('refresh_token', cookieOptions);

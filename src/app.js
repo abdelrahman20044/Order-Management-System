@@ -1,4 +1,4 @@
-import {checkSchema} from './readiness.js';
+import { checkSchema } from './readiness.js';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import helmet from 'helmet';
