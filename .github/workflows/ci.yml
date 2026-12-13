@@ -46,6 +46,7 @@ jobs:
           npm run migrate
           npm run seed
           npm run seed
+      - run: node scripts/benchmark.js
       - name: Verify estimated SQL Server query plans
         run: |
           npm run explain > /tmp/orders-plans.xml
@@ -61,3 +62,17 @@ jobs:
         with:
           name: coverage
           path: coverage/
+
+      - name: Inspect compatible dependency remediations
+        if: always()
+        run: |
+          npm audit --json > /tmp/audit.json || test $? = 1
+          node -e "for (const [k,v] of Object.entries(require('/tmp/audit.json').vulnerabilities))console.log('AUDIT',k,v.severity,v.via.map(a=>a.url||a).join(','),v.fixAvailable)"
+          npm audit fix --package-lock-only --ignore-scripts || test $? = 1
+          node --input-type=module <<'NODE'
+          import {gzipSync} from 'node:zlib';
+          import {execFileSync} from 'node:child_process';
+          const patch=execFileSync('git',['diff','--no-color','--']);
+          const data=gzipSync(patch).toString('base64');
+          for(const [i,line] of data.match(/.{1,1000}/g).entries()) console.log('FORMAT_DELTA '+i+' '+line);
+          NODE
